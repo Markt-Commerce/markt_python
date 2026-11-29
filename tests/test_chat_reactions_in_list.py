@@ -19,12 +19,25 @@ def _session(rows):
 def test_groups_counts_and_marks_the_viewer():
     heart = SimpleNamespace(value="HEART")
     fire = SimpleNamespace(value="FIRE")
-    rows = [(1, heart, "USR_A"), (1, heart, "USR_B"), (1, fire, "USR_A"), (2, heart, "USR_C")]
+    rows = [
+        (1, heart, "USR_A"),
+        (1, heart, "USR_B"),
+        (1, fire, "USR_A"),
+        (2, heart, "USR_C"),
+    ]
     out = ChatService._batch_reactions(_session(rows), [1, 2, 3], user_id="USR_B")
 
     by_type = {r["reaction_type"]: r for r in out[1]}
-    assert by_type["HEART"] == {"reaction_type": "HEART", "count": 2, "has_reacted": True}
-    assert by_type["FIRE"] == {"reaction_type": "FIRE", "count": 1, "has_reacted": False}
+    assert by_type["HEART"] == {
+        "reaction_type": "HEART",
+        "count": 2,
+        "has_reacted": True,
+    }
+    assert by_type["FIRE"] == {
+        "reaction_type": "FIRE",
+        "count": 1,
+        "has_reacted": False,
+    }
     assert out[2] == [{"reaction_type": "HEART", "count": 1, "has_reacted": False}]
     assert 3 not in out
 

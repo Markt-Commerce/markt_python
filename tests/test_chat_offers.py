@@ -14,7 +14,12 @@ from marshmallow import ValidationError as MarshmallowValidationError
 from app.chats.models import ChatOffer, ChatRoom
 from app.chats.schemas import ChatMessageSchema, OfferResponseSchema, SendMessageSchema
 from app.chats.services import ChatService
-from app.libs.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from app.libs.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 
 BUYER, SELLER = "USR_B", "USR_S"
 
@@ -28,7 +33,14 @@ def _offer(status="pending", sender=SELLER):
 
 
 def _room():
-    return SimpleNamespace(id=7, buyer_id=BUYER, seller_id=SELLER, unread_count_buyer=0, unread_count_seller=0, last_message_at=None)
+    return SimpleNamespace(
+        id=7,
+        buyer_id=BUYER,
+        seller_id=SELLER,
+        unread_count_buyer=0,
+        unread_count_seller=0,
+        last_message_at=None,
+    )
 
 
 def _session(offer, room):
@@ -43,6 +55,7 @@ def _session(offer, room):
         return q
 
     session.query.side_effect = query
+
     # flush assigns the response message an id/created_at like the DB would
     def add(obj):
         if getattr(obj, "message_type", None) == "offer_response":
@@ -55,17 +68,36 @@ def _session(offer, room):
 
 def _respond(offer, room, user, response, message=None):
     session = _session(offer, room)
-    with patch("app.chats.services.session_scope") as scope, patch("app.chats.services.NotificationService.create_notification"):
+    with patch("app.chats.services.session_scope") as scope, patch(
+        "app.chats.services.NotificationService.create_notification"
+    ):
         scope.return_value.__enter__.return_value = session
-        return ChatService.respond_to_offer(offer_id=11, user_id=user, response=response, message=message), session
+        return (
+            ChatService.respond_to_offer(
+                offer_id=11, user_id=user, response=response, message=message
+            ),
+            session,
+        )
 
 
-@pytest.mark.parametrize("sent,stored", [("accept", "accepted"), ("reject", "rejected"), ("accepted", "accepted"), ("REJECTED", "rejected")])
+@pytest.mark.parametrize(
+    "sent,stored",
+    [
+        ("accept", "accepted"),
+        ("reject", "rejected"),
+        ("accepted", "accepted"),
+        ("REJECTED", "rejected"),
+    ],
+)
 def test_response_is_stored_as_a_status(sent, stored):
     offer = _offer()
     result, _ = _respond(offer, _room(), BUYER, sent)
     assert offer.status == stored
-    assert result["status"] == stored and result["offer_id"] == 11 and result["room_id"] == 7
+    assert (
+        result["status"] == stored
+        and result["offer_id"] == 11
+        and result["room_id"] == 7
+    )
 
 
 def test_result_is_plain_data_with_the_response_message():
@@ -115,7 +147,13 @@ def test_answering_bumps_the_other_sides_unread_count():
 
 
 def test_video_is_an_accepted_message_type():
-    data = SendMessageSchema().load({"content": "https://x/v.mp4", "message_type": "video", "message_data": {"url": "https://x/v.mp4"}})
+    data = SendMessageSchema().load(
+        {
+            "content": "https://x/v.mp4",
+            "message_type": "video",
+            "message_data": {"url": "https://x/v.mp4"},
+        }
+    )
     assert data["message_type"] == "video"
 
 
