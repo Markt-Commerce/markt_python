@@ -63,7 +63,13 @@ def _run_search(args):
     query = _RecordingQuery()
     paginator = MagicMock()
     paginator.query = query
-    paginator.paginate.return_value = {"items": [], "page": 1, "per_page": 20, "total_items": 0, "total_pages": 0}
+    paginator.paginate.return_value = {
+        "items": [],
+        "page": 1,
+        "per_page": 20,
+        "total_items": 0,
+        "total_pages": 0,
+    }
     session = MagicMock()
     session.query.return_value.filter_by.return_value.options.return_value = query
     with patch("app.products.services.session_scope") as scope, patch(
