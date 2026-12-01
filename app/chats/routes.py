@@ -19,6 +19,8 @@ from .schemas import (
     ChatMessageListSchema,
     CreateChatRoomSchema,
     SendMessageSchema,
+    SendOfferSchema,
+    OfferResponseSchema,
     ChatMessageReactionCreateSchema,
     ChatMessageReactionSchema,
     ChatMessageReactionSummarySchema,
@@ -159,31 +161,56 @@ class MarkAsRead(MethodView):
 class ChatOffers(MethodView):
     @login_required
     # @dual_role_required
-    @bp.arguments(SendMessageSchema)
+    @bp.arguments(SendOfferSchema)
     @bp.response(201, ChatMessageSchema)
     def post(self, offer_data, room_id):
-        """Send an offer in a chat room"""
-        try:
-            message = ChatService.send_offer(
-                room_id=room_id,
-                sender_id=current_user.id,
-                product_id=offer_data["product_id"],
-                price=offer_data["price"],
-                message=offer_data.get("message", ""),
-            )
+        """Send a price offer in a chat room.
 
-            return {
-                "id": message.id,
-                "room_id": message.room_id,
-                "sender_id": message.sender_id,
-                "content": message.content,
-                "message_type": message.message_type,
-                "message_data": message.message_data,
-                "is_read": message.is_read,
-                "created_at": message.created_at,
-            }
+        Was declared with SendMessageSchema and called send_offer with keyword
+        names it doesn't take, so every request failed before reaching it.
+        """
+        try:
+            return ChatService.send_offer(
+                user_id=current_user.id,
+                room_id=room_id,
+                product_id=offer_data["product_id"],
+                amount=offer_data["price"],
+                message=offer_data.get("message") or "",
+            )
         except APIError as e:
             abort(e.status_code, message=e.message)
+
+
+@bp.route("/offers/<int:offer_id>/respond")
+class ChatOfferResponse(MethodView):
+    @login_required
+    @bp.arguments(OfferResponseSchema)
+    @bp.response(200)
+    def post(self, response_data, offer_id):
+        """Accept or reject a price offer -- the HTTP twin of the socket's
+        respond_to_offer, for clients without a socket (the web)."""
+        try:
+            result = ChatService.respond_to_offer(
+                offer_id=offer_id,
+                user_id=current_user.id,
+                response=response_data["response"],
+                message=response_data.get("message"),
+            )
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+        try:
+            from main.extensions import socketio
+
+            socketio.emit(
+                "offer_response",
+                result,
+                room=f"room_{result['room_id']}",
+                namespace="/chat",
+            )
+        except Exception:
+            logger.exception("Could not broadcast offer response %s", offer_id)
+        return result
 
 
 # Reaction Routes for Chat Messages
