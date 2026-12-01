@@ -95,6 +95,19 @@ class ProductSchema(ProductCreateSchema):
 
 
 class ProductSearchSchema(Schema):
+    """Query arguments for GET /products/.
+
+    Query args are loaded with unknown=EXCLUDE, so anything not declared here
+    is dropped without an error. `page`, `per_page`, `category_id` and
+    `seller_id` were missing: the service already read them, but they never
+    reached it -- every list came back as page one of 20, unfiltered, which is
+    why a shop page showed the whole marketplace as that shop's products.
+    """
+
+    page = fields.Int(load_default=1, validate=validate.Range(min=1))
+    per_page = fields.Int(load_default=20, validate=validate.Range(min=1, max=100))
+    category_id = fields.Int(required=False)
+    seller_id = fields.Int(required=False, validate=validate.Range(min=1))
     search = fields.Str(required=False)
     min_price = fields.Float(required=False)
     max_price = fields.Float(required=False)
