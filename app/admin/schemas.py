@@ -276,3 +276,73 @@ class AdminBusinessListResponseSchema(Schema):
     per_page = fields.Int()
     total_items = fields.Int()
     total_pages = fields.Int()
+
+
+# ==================== Admin invites ====================
+
+ADMIN_INVITE_STATUSES = ["pending", "accepted", "revoked", "expired"]
+
+
+class AdminInviteCreateSchema(Schema):
+    email = NormalisedEmail(required=True)
+    admin_role = fields.Str(
+        required=True,
+        validate=validate.OneOf([role.value for role in AdminRole]),
+    )
+
+
+class AdminInviteSchema(Schema):
+    id = fields.Int()
+    email = fields.Str()
+    admin_role = fields.Str()
+    status = fields.Str()
+    invited_by_id = fields.Str(allow_none=True)
+    invited_by_email = fields.Str(allow_none=True)
+    accepted_user_id = fields.Str(allow_none=True)
+    expires_at = fields.Str(allow_none=True)
+    accepted_at = fields.Str(allow_none=True)
+    created_at = fields.Str(allow_none=True)
+    # Only returned to the creator, on create/resend, as a fallback to the
+    # email. Whether the email went out.
+    accept_url = fields.Str()
+    email_sent = fields.Bool()
+
+
+class AdminInviteListQuerySchema(Schema):
+    status = fields.Str(required=False, validate=validate.OneOf(ADMIN_INVITE_STATUSES))
+    page = fields.Int(required=False, load_default=1)
+    per_page = fields.Int(required=False, load_default=20)
+
+
+class AdminInviteListResponseSchema(Schema):
+    items = fields.List(fields.Nested(AdminInviteSchema))
+    page = fields.Int()
+    per_page = fields.Int()
+    total_items = fields.Int()
+    total_pages = fields.Int()
+
+
+class AdminInviteAcceptQuerySchema(Schema):
+    token = fields.Str(required=True)
+
+
+class AdminInviteAcceptPreviewSchema(Schema):
+    email = fields.Str()
+    admin_role = fields.Str()
+    expires_at = fields.Str()
+    needs_password = fields.Bool()
+
+
+class AdminInviteAcceptSchema(Schema):
+    token = fields.Str(required=True)
+    # Required only for a brand-new account (needs_password in the preview);
+    # ignored when the email already has an account. Enforced in the service.
+    password = fields.Str(required=False, allow_none=True, load_only=True)
+    username = fields.Str(required=False, allow_none=True)
+
+
+class AdminInviteAcceptResultSchema(Schema):
+    email = fields.Str()
+    admin_role = fields.Str()
+    created = fields.Bool()
+    user_id = fields.Str()

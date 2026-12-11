@@ -28,6 +28,14 @@ from .schemas import (
     AdminBusinessDetailSchema,
     AdminBusinessListQuerySchema,
     AdminBusinessListResponseSchema,
+    AdminInviteAcceptPreviewSchema,
+    AdminInviteAcceptQuerySchema,
+    AdminInviteAcceptResultSchema,
+    AdminInviteAcceptSchema,
+    AdminInviteCreateSchema,
+    AdminInviteListQuerySchema,
+    AdminInviteListResponseSchema,
+    AdminInviteSchema,
     AdminLoginResponseSchema,
     AdminLoginSchema,
     AdminMeSchema,
@@ -48,6 +56,7 @@ from .schemas import (
     AdminUserStaffRoleSchema,
 )
 from .business_services import AdminBusinessService
+from .invites import AdminInviteService
 from .seller_services import AdminSellerService
 from .services import AdminUserService
 
@@ -553,6 +562,93 @@ class AdminBusinessUnverify(MethodView):
         try:
             return AdminBusinessService.reset_business(
                 current_user, user_id, data.get("reason")
+            )
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+
+# ==================== Admin invites ====================
+# The console path to creating staff, alternative to the server CLI. A
+# super_admin invites by email + role; the invitee accepts and sets their own
+# password. Create/list/revoke/resend are super_admin-only; accept is public
+# and authenticated solely by the single-use token in the link.
+
+
+@bp.route("/invites")
+class AdminInvites(MethodView):
+    @login_required
+    @require_permission(Permission.USER_MANAGE_STAFF)
+    @bp.arguments(AdminInviteListQuerySchema, location="query")
+    @bp.response(200, AdminInviteListResponseSchema)
+    def get(self, args):
+        """List invites, filterable by status (pending/accepted/revoked/expired)."""
+        return AdminInviteService.list_invites(
+            status=args.get("status"),
+            page=args.get("page", 1),
+            per_page=args.get("per_page", 20),
+        )
+
+    @login_required
+    @require_permission(Permission.USER_MANAGE_STAFF)
+    @bp.arguments(AdminInviteCreateSchema)
+    @bp.response(201, AdminInviteSchema)
+    def post(self, data):
+        """Invite someone to the admin console as a staff role."""
+        try:
+            return AdminInviteService.create(
+                current_user, data["email"], data["admin_role"]
+            )
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+
+@bp.route("/invites/<int:invite_id>/revoke")
+class AdminInviteRevoke(MethodView):
+    @login_required
+    @require_permission(Permission.USER_MANAGE_STAFF)
+    @bp.response(200, AdminInviteSchema)
+    def post(self, invite_id):
+        """Revoke a pending invite so its link stops working."""
+        try:
+            return AdminInviteService.revoke(current_user, invite_id)
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+
+@bp.route("/invites/<int:invite_id>/resend")
+class AdminInviteResend(MethodView):
+    @login_required
+    @require_permission(Permission.USER_MANAGE_STAFF)
+    @bp.response(200, AdminInviteSchema)
+    def post(self, invite_id):
+        """Rotate the token on a pending invite and email the new link."""
+        try:
+            return AdminInviteService.resend(current_user, invite_id)
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+
+@bp.route("/invites/accept")
+class AdminInviteAccept(MethodView):
+    @bp.arguments(AdminInviteAcceptQuerySchema, location="query")
+    @bp.response(200, AdminInviteAcceptPreviewSchema)
+    @bp.alt_response(404, description="Invalid or expired token")
+    def get(self, args):
+        """Public: what this invite token is for, so the accept page can render."""
+        try:
+            return AdminInviteService.preview(args["token"])
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+    @rate_limit(10)
+    @bp.arguments(AdminInviteAcceptSchema)
+    @bp.response(200, AdminInviteAcceptResultSchema)
+    @bp.alt_response(422, description="Invalid token or password")
+    def post(self, data):
+        """Public: accept an invite, becoming staff. Token is the only auth."""
+        try:
+            return AdminInviteService.accept(
+                data["token"], data.get("password"), data.get("username")
             )
         except APIError as e:
             abort(e.status_code, message=e.message)
