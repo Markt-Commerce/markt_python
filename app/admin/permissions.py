@@ -56,6 +56,10 @@ class Permission:
     BUSINESS_VIEW = "business.view"
     BUSINESS_VERIFY = "business.verify"
 
+    # The category tree and tag list every shop and product is filed under.
+    # Shared by the whole marketplace, so editing it is a catalog decision.
+    CATALOG_MANAGE = "catalog.manage"
+
 
 def all_permissions() -> set:
     """Every permission defined on :class:`Permission` (the super_admin set)."""
@@ -99,6 +103,7 @@ ROLE_PERMISSIONS = {
         Permission.SELLER_MARKET_REVIEW,
         Permission.BUSINESS_VIEW,
         Permission.BUSINESS_VERIFY,
+        Permission.CATALOG_MANAGE,
     },
     AdminRole.LOGISTICS: {
         Permission.USER_VIEW,

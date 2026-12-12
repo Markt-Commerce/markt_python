@@ -1,12 +1,13 @@
 # package imports
 from flask_smorest import Blueprint, abort
 from flask.views import MethodView
-from flask_login import login_required
 from flask import request
 
 # project imports
 from app.libs.schemas import PaginationQueryArgs
 from app.libs.errors import APIError
+from app.libs.decorators import require_permission
+from app.admin.permissions import Permission
 
 # app imports
 from .services import CategoryService, TagService
@@ -33,12 +34,11 @@ class CategoryList(MethodView):
         except Exception as e:
             abort(500, message=f"Failed to fetch categories: {str(e)}")
 
-    @login_required
+    @require_permission(Permission.CATALOG_MANAGE)
     @bp.arguments(CategoryCreateSchema)
     @bp.response(201, CategorySchema)
     def post(self, category_data):
         """Create new category (admin only)"""
-        # TODO: Add admin check
         try:
             return CategoryService.create_category(category_data)
         except APIError as e:
@@ -62,12 +62,11 @@ class CategoryDetail(MethodView):
         except Exception as e:
             abort(500, message=f"Failed to fetch category: {str(e)}")
 
-    @login_required
+    @require_permission(Permission.CATALOG_MANAGE)
     @bp.arguments(CategoryCreateSchema)
     @bp.response(200, CategorySchema)
     def put(self, category_data, category_id):
         """Update category (admin only)"""
-        # TODO: Add admin check
         try:
             return CategoryService.update_category(category_id, category_data)
         except APIError as e:
@@ -102,12 +101,11 @@ class TagList(MethodView):
         except Exception as e:
             abort(500, message=f"Failed to fetch tags: {str(e)}")
 
-    @login_required
+    @require_permission(Permission.CATALOG_MANAGE)
     @bp.arguments(TagSchema)
     @bp.response(201, TagSchema)
     def post(self, tag_data):
         """Create new tag (admin only)"""
-        # TODO: Add admin check
         try:
             return TagService.create_tag(tag_data)
         except APIError as e:
