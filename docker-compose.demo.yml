@@ -33,6 +33,13 @@ x-api-env: &api-env
   # Shared delivery runs ("Share this delivery" at checkout). Off by default
   # in the app; on here so the share-the-ride video can show it.
   DELIVERY_BATCH_ENABLED: "true"
+  # First super_admin, seeded at startup so the admin console is usable in the
+  # demo without a manual step. Throwaway creds, like the rest of this stack.
+  # Both api and worker boot create_app and read this anchor; the seed is
+  # idempotent, so whichever runs first creates the account and the other no-ops.
+  BOOTSTRAP_SUPERADMIN_EMAIL: admin@demo.markt
+  BOOTSTRAP_SUPERADMIN_PASSWORD: DemoAdmin1
+  BOOTSTRAP_SUPERADMIN_USERNAME: demo_admin
 
 services:
   postgres:
