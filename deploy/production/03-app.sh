@@ -59,6 +59,17 @@ WEB_APP_BASE_URL=https://marktcommerce.com/app
 MOBILE_APP_SCHEME=markt://
 
 # ---- FILL IN ON THE BOX (left empty so nothing half-configured runs) ----
+# First super_admin, seeded at startup when BOTH email and password are set
+# and no admin exists yet (app/admin/provisioning.ensure_bootstrap_admin,
+# also runnable as "flask seed-admin"). Idempotent: a no-op once any admin
+# exists, so it is safe to leave set. The password must meet the signup
+# policy (8+ chars, with an upper, a lower and a digit). Username is optional
+# -- derived from the email when blank. Leave email/password empty to not
+# seed, and create the first admin by hand with "flask create-admin".
+BOOTSTRAP_SUPERADMIN_EMAIL=
+BOOTSTRAP_SUPERADMIN_PASSWORD=
+BOOTSTRAP_SUPERADMIN_USERNAME=
+
 # Paystack LIVE keys (sk_live_/pk_live_). Webhook URL to set in the Paystack
 # dashboard: https://api.marktcommerce.com/api/v1/payments/webhook/paystack
 PAYSTACK_SECRET_KEY=
