@@ -310,12 +310,40 @@ class AdminInviteSchema(Schema):
 
 class AdminInviteListQuerySchema(Schema):
     status = fields.Str(required=False, validate=validate.OneOf(ADMIN_INVITE_STATUSES))
+# ==================== Delivery users (riders) ====================
+
+DELIVERY_VEHICLE_TYPES = ["BIKE", "CAR", "VAN", "TRUCK"]
+DELIVERY_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"]
+
+
+class AdminDeliveryUserSchema(Schema):
+    """One delivery user (rider) as the admin console sees it."""
+
+    id = fields.Str()
+    name = fields.Str()
+    email = fields.Str(allow_none=True)
+    phone_number = fields.Str(allow_none=True)
+    status = fields.Str()
+    vehicle_type = fields.Str(allow_none=True)
+    rating = fields.Float(allow_none=True)
+    profile_picture = fields.Str(allow_none=True)
+    created_at = fields.Str(allow_none=True)
+
+
+class AdminDeliveryUserListQuerySchema(Schema):
+    q = fields.Str(
+        required=False, metadata={"description": "Search name, phone or email"}
+    )
+    status = fields.Str(required=False, validate=validate.OneOf(DELIVERY_STATUSES))
     page = fields.Int(required=False, load_default=1)
     per_page = fields.Int(required=False, load_default=20)
 
 
 class AdminInviteListResponseSchema(Schema):
     items = fields.List(fields.Nested(AdminInviteSchema))
+    
+class AdminDeliveryUserListResponseSchema(Schema):
+    items = fields.List(fields.Nested(AdminDeliveryUserSchema))
     page = fields.Int()
     per_page = fields.Int()
     total_items = fields.Int()
@@ -346,3 +374,42 @@ class AdminInviteAcceptResultSchema(Schema):
     admin_role = fields.Str()
     created = fields.Bool()
     user_id = fields.Str()
+class AdminDeliveryUserRegisterSchema(Schema):
+    """Body for registering one delivery user. Mirrors the rider app's own
+    DeliveryRegisterRequestSchema so the two paths validate identically."""
+
+    name = fields.String(required=True, validate=validate.Length(min=1, max=100))
+    phone_number = fields.String(
+        required=True, validate=validate.Regexp(r"^\+?\d{10,15}$")
+    )
+    email = fields.String(required=True, validate=validate.Email())
+    vehicle_type = fields.String(
+        required=False, validate=validate.OneOf(DELIVERY_VEHICLE_TYPES)
+    )
+
+
+class AdminDeliveryUserBulkRegisterSchema(Schema):
+    """Body for registering many delivery users in one request."""
+
+    users = fields.List(
+        fields.Nested(AdminDeliveryUserRegisterSchema),
+        required=True,
+        validate=validate.Length(min=1, max=200),
+    )
+
+
+class AdminDeliveryUserBulkErrorSchema(Schema):
+    """One row that could not be registered, by its position in the request."""
+
+    index = fields.Int()
+    name = fields.Str(allow_none=True)
+    phone_number = fields.Str(allow_none=True)
+    email = fields.Str(allow_none=True)
+    message = fields.Str()
+
+
+class AdminDeliveryUserBulkResultSchema(Schema):
+    created = fields.List(fields.Nested(AdminDeliveryUserSchema))
+    errors = fields.List(fields.Nested(AdminDeliveryUserBulkErrorSchema))
+    created_count = fields.Int()
+    error_count = fields.Int()

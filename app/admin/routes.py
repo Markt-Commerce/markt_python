@@ -36,6 +36,12 @@ from .schemas import (
     AdminInviteListQuerySchema,
     AdminInviteListResponseSchema,
     AdminInviteSchema,
+    AdminDeliveryUserBulkRegisterSchema,
+    AdminDeliveryUserBulkResultSchema,
+    AdminDeliveryUserListQuerySchema,
+    AdminDeliveryUserListResponseSchema,
+    AdminDeliveryUserRegisterSchema,
+    AdminDeliveryUserSchema,
     AdminLoginResponseSchema,
     AdminLoginSchema,
     AdminMeSchema,
@@ -57,6 +63,7 @@ from .schemas import (
 )
 from .business_services import AdminBusinessService
 from .invites import AdminInviteService
+from .delivery_services import AdminDeliveryService
 from .seller_services import AdminSellerService
 from .services import AdminUserService
 
@@ -583,6 +590,25 @@ class AdminInvites(MethodView):
     def get(self, args):
         """List invites, filterable by status (pending/accepted/revoked/expired)."""
         return AdminInviteService.list_invites(
+          status=args.get("status"),
+            page=args.get("page", 1),
+            per_page=args.get("per_page", 20),
+        )
+# ==================== Delivery users (riders) ====================
+# Riders never self-register: staff create the account here and the rider
+# then signs in with phone + OTP (see app.deliveries.routes DeliveryLogin).
+
+
+@bp.route("/delivery-users")
+class AdminDeliveryUsers(MethodView):
+    @login_required
+    @require_permission(Permission.DELIVERY_VIEW)
+    @bp.arguments(AdminDeliveryUserListQuerySchema, location="query")
+    @bp.response(200, AdminDeliveryUserListResponseSchema)
+    def get(self, args):
+        """List/search delivery users, filterable by status."""
+        return AdminDeliveryService.list_delivery_users(
+            q=args.get("q"),
             status=args.get("status"),
             page=args.get("page", 1),
             per_page=args.get("per_page", 20),
@@ -598,6 +624,16 @@ class AdminInvites(MethodView):
             return AdminInviteService.create(
                 current_user, data["email"], data["admin_role"]
             )
+          except APIError as e:
+            abort(e.status_code, message=e.message)
+          
+    @require_permission(Permission.DELIVERY_REGISTER)
+    @bp.arguments(AdminDeliveryUserRegisterSchema)
+    @bp.response(201, AdminDeliveryUserSchema)
+    def post(self, data):
+        """Register one delivery user. They sign in later with phone + OTP."""
+        try:
+            return AdminDeliveryService.register(current_user, data)
         except APIError as e:
             abort(e.status_code, message=e.message)
 
@@ -652,3 +688,14 @@ class AdminInviteAccept(MethodView):
             )
         except APIError as e:
             abort(e.status_code, message=e.message)
+@bp.route("/delivery-users/bulk")
+class AdminDeliveryUsersBulk(MethodView):
+    @login_required
+    @require_permission(Permission.DELIVERY_REGISTER)
+    @bp.arguments(AdminDeliveryUserBulkRegisterSchema)
+    @bp.response(200, AdminDeliveryUserBulkResultSchema)
+    def post(self, data):
+        """Register many delivery users at once. Each row succeeds or fails
+        on its own; the response reports both the created rows and the
+        rejected ones by their position in the request."""
+        return AdminDeliveryService.bulk_register(current_user, data["users"])
