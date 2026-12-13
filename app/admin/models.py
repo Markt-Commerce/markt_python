@@ -2,6 +2,51 @@ from app.libs.models import BaseModel
 from external.database import db
 
 
+class AdminInvite(BaseModel):
+    """A pending offer of staff standing, accepted by the invitee themselves.
+
+    The alternative to the server CLI for making admins: a super_admin creates
+    one of these for an email + role, the invitee gets a link, and on accepting
+    it they set their own password (a brand-new account) or simply have the
+    role granted (an existing account). Only the invitee ever knows the raw
+    token -- we store only its SHA-256 hash, so a leak of this table cannot be
+    used to accept an invite.
+
+    ``status`` is pending | accepted | revoked. "Expired" is not stored: it is
+    derived from ``expires_at`` while still pending, so an unused invite lapses
+    on its own without a sweep.
+    """
+
+    __tablename__ = "admin_invites"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    email = db.Column(db.String(120), nullable=False, index=True)
+    # The role the invitee gets on acceptance. Plain string like
+    # User.admin_role; validated against AdminRole where it is set/accepted.
+    admin_role = db.Column(db.String(32), nullable=False)
+
+    # SHA-256 hex of the raw token that travels in the email link. The raw
+    # token is never stored, so this table is useless to an attacker.
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+
+    status = db.Column(db.String(16), nullable=False, default="pending", index=True)
+
+    # Kept as plain columns (not cascade targets) so purging a user never
+    # erases who invited whom. Mirrors AdminAuditLog.actor_id.
+    invited_by_id = db.Column(
+        db.String(12), db.ForeignKey("users.id"), nullable=True, index=True
+    )
+    accepted_user_id = db.Column(db.String(12), nullable=True)
+
+    expires_at = db.Column(db.DateTime, nullable=False)
+    accepted_at = db.Column(db.DateTime, nullable=True)
+
+    invited_by = db.relationship("User", foreign_keys=[invited_by_id])
+
+    __table_args__ = (db.Index("ix_admin_invites_email_status", "email", "status"),)
+
+
 class AdminAuditLog(BaseModel):
     """Append-only record of every staff action against the admin surface.
 

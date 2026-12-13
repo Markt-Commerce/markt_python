@@ -166,6 +166,13 @@ def create_app():
                 "Paystack keys not configured - payment features will not work"
             )
 
+        # Seed the first super_admin from the environment, if configured and
+        # none exists yet. No-op otherwise, so startup is unaffected when the
+        # BOOTSTRAP_SUPERADMIN_* vars are unset (tests, local dev).
+        from app.admin.provisioning import ensure_bootstrap_admin
+
+        ensure_bootstrap_admin()
+
     # A wrong API_BASE_URL is silent on the server and ugly for the customer:
     # the payment succeeds via webhook, but Paystack redirects their browser to
     # an unreachable address and they see ERR_CONNECTION_REFUSED after paying.
@@ -204,11 +211,12 @@ def create_flask_app():
     )
     from app.categories.management.commands.list_categories import list_categories
     from app.categories.management.commands.clear_categories import clear_categories
-    from app.admin.management.commands.create_admin import create_admin
+    from app.admin.management.commands.create_admin import create_admin, seed_admin
 
     app.cli.add_command(populate_categories)
     app.cli.add_command(list_categories)
     app.cli.add_command(clear_categories)
     app.cli.add_command(create_admin)
+    app.cli.add_command(seed_admin)
 
     return app

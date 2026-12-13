@@ -103,3 +103,19 @@ BUSINESS_PROCUREMENT_ENABLED=True
 # plan grants "business_account". Create plans before turning this on.
 BUSINESS_SUBSCRIPTIONS_ENABLED=False
 BUSINESS_VERIFICATION_ENABLED=False
+
+# Admin console (the separate mark_admin_nextjs app)
+# Where staff sign in and accept invites; the invite email link is built from it.
+ADMIN_CONSOLE_BASE_URL=https://admin.marktcommerce.com
+# How long an admin invite link stays valid.
+ADMIN_INVITE_TTL_HOURS=72
+
+# Bootstrap super admin (env-seed) -- the no-SSH alternative to `flask
+# create-admin`. When both EMAIL and PASSWORD are set and NO admin exists yet,
+# one super_admin is created at startup and by `flask seed-admin`. Idempotent:
+# a no-op once any admin exists, so it is safe to leave set. In CI/deploy,
+# inject these from secrets (e.g. GitHub Actions secrets) and run
+# `flask seed-admin` as a one-off step after `flask db upgrade`.
+BOOTSTRAP_SUPERADMIN_EMAIL=
+BOOTSTRAP_SUPERADMIN_PASSWORD=
+BOOTSTRAP_SUPERADMIN_USERNAME=

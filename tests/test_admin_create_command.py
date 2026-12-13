@@ -14,10 +14,7 @@ from flask import Flask
 from flask.cli import ScriptInfo
 
 from app.admin.management.commands import create_admin as cmd
-from app.admin.management.commands.create_admin import (
-    AdminProvisionError,
-    provision_admin,
-)
+from app.admin.provisioning import AdminProvisionError, provision_admin
 from app.admin.permissions import is_staff, is_super_admin
 from app.users.models import User
 
@@ -51,7 +48,7 @@ def _audit_actions(session):
 # --- provision_admin ------------------------------------------------------
 
 
-@patch("app.admin.management.commands.create_admin.unique_username")
+@patch("app.admin.provisioning.unique_username")
 def test_creates_verified_super_admin_without_buyer_or_seller(mock_username):
     mock_username.return_value = "ops1234"
     session = _session()
@@ -148,8 +145,8 @@ def _invoke(args, existing=None, input=None, env=None):
     # the session is patched, so a bare Flask app is enough.
     app = Flask(__name__)
     runner = CliRunner(env=env)
-    with patch.object(cmd, "session_scope", scope), patch.object(
-        cmd, "unique_username", return_value="ops1234"
+    with patch.object(cmd, "session_scope", scope), patch(
+        "app.admin.provisioning.unique_username", return_value="ops1234"
     ):
         result = runner.invoke(
             cmd.create_admin,
