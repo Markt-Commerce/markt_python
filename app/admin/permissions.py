@@ -56,6 +56,9 @@ class Permission:
     BUSINESS_VIEW = "business.view"
     BUSINESS_VERIFY = "business.verify"
 
+    # The category tree and tag list every shop and product is filed under.
+    # Shared by the whole marketplace, so editing it is a catalog decision.
+    CATALOG_MANAGE = "catalog.manage"
     # Delivery users (riders). Riders never self-register: staff create the
     # account (DeliveryUser) and the rider then signs in with phone + OTP.
     # DELIVERY_REGISTER covers both the single and the bulk create.
@@ -105,6 +108,7 @@ ROLE_PERMISSIONS = {
         Permission.SELLER_MARKET_REVIEW,
         Permission.BUSINESS_VIEW,
         Permission.BUSINESS_VERIFY,
+        Permission.CATALOG_MANAGE,
     },
     AdminRole.LOGISTICS: {
         Permission.USER_VIEW,
