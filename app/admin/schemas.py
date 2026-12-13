@@ -310,6 +310,8 @@ class AdminInviteSchema(Schema):
 
 class AdminInviteListQuerySchema(Schema):
     status = fields.Str(required=False, validate=validate.OneOf(ADMIN_INVITE_STATUSES))
+
+
 # ==================== Delivery users (riders) ====================
 
 DELIVERY_VEHICLE_TYPES = ["BIKE", "CAR", "VAN", "TRUCK"]
