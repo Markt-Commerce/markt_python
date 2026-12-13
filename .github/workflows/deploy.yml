@@ -65,6 +65,12 @@ jobs:
           export FLASK_APP=main.setup:create_flask_app
           flask db upgrade
 
+          # Seed the first super_admin from BOOTSTRAP_SUPERADMIN_* (read from
+          # the project .env via decouple). Idempotent: a no-op once an admin
+          # exists, or when the vars are unset. Runs after the schema is in
+          # place so the users table it writes to is already migrated.
+          flask seed-admin
+
           INNER_EOF
 
           sudo systemctl daemon-reload

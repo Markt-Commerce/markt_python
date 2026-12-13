@@ -27,10 +27,12 @@ class ChatMessageSchema(Schema):
     sender_id = fields.String(required=True)
     sender = fields.Nested("UserBasicSchema", required=True)
     content = fields.String(required=True)
-    message_type = fields.String(
-        validate=validate.OneOf(["text", "image", "product", "offer"]), default="text"
-    )
+    message_type = fields.String()
     message_data = fields.Dict(allow_none=True)
+    #: Price offers carry their offer inline ({id, product_id, price, status}).
+    #: Without this field the list endpoint stripped it, so no client could
+    #: answer an offer it loaded over HTTP.
+    offer = fields.Dict(allow_none=True)
     is_read = fields.Boolean(default=False)
     read_at = fields.DateTime(allow_none=True)
     created_at = fields.DateTime(required=True)
@@ -62,7 +64,8 @@ class SendMessageSchema(Schema):
 
     content = fields.String(required=True, validate=validate.Length(min=1, max=1000))
     message_type = fields.String(
-        validate=validate.OneOf(["text", "image", "product", "offer"]), default="text"
+        validate=validate.OneOf(["text", "image", "video", "product", "offer"]),
+        default="text",
     )
     message_data = fields.Dict(allow_none=True)
 
@@ -79,7 +82,8 @@ class OfferResponseSchema(Schema):
     """Schema for responding to an offer"""
 
     response = fields.String(
-        required=True, validate=validate.OneOf(["accept", "reject", "counter"])
+        required=True,
+        validate=validate.OneOf(["accept", "reject", "accepted", "rejected"]),
     )
     message = fields.String(allow_none=True, validate=validate.Length(max=500))
     counter_price = fields.Float(allow_none=True, validate=validate.Range(min=0))

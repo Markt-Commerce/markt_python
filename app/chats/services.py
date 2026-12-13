@@ -14,6 +14,7 @@ from app.libs.errors import (
     NotFoundError,
     ValidationError,
     ForbiddenError,
+    ConflictError,
     APIError,
 )
 
@@ -451,6 +452,37 @@ class ChatService:
         return {offer.message_id: offer for offer in rows}
 
     @staticmethod
+    def _batch_reactions(
+        session, message_ids: List[int], user_id: Optional[str] = None
+    ) -> Dict[int, List[Dict[str, Any]]]:
+        """Reaction summaries keyed by message id, in one query.
+
+        Same shape as GET /chats/messages/<id>/reactions:
+        [{reaction_type, count, has_reacted}], only types with a count.
+        """
+        if not message_ids:
+            return {}
+        rows = (
+            session.query(
+                ChatMessageReaction.message_id,
+                ChatMessageReaction.reaction_type,
+                ChatMessageReaction.user_id,
+            )
+            .filter(ChatMessageReaction.message_id.in_(message_ids))
+            .all()
+        )
+        grouped: Dict[int, Dict[str, Dict[str, Any]]] = {}
+        for message_id, reaction_type, reactor_id in rows:
+            key = getattr(reaction_type, "value", reaction_type)
+            summary = grouped.setdefault(message_id, {}).setdefault(
+                key, {"reaction_type": key, "count": 0, "has_reacted": False}
+            )
+            summary["count"] += 1
+            if user_id and reactor_id == user_id:
+                summary["has_reacted"] = True
+        return {mid: list(types.values()) for mid, types in grouped.items()}
+
+    @staticmethod
     def _batch_last_messages(session, room_ids: List[int]) -> Dict[int, ChatMessage]:
         """Newest message per room, in one query instead of one query per room."""
         if not room_ids:
@@ -551,6 +583,12 @@ class ChatService:
                 offers_by_message = ChatService._batch_offers(
                     session, [m.id for m in messages]
                 )
+                # Reactions too, in one query: clients without a socket (the
+                # web) read them from here on every poll, and the app already
+                # looks for message_data.reactions.
+                reactions_by_message = ChatService._batch_reactions(
+                    session, [m.id for m in messages], user_id
+                )
 
                 total = (
                     session.query(ChatMessage)
@@ -583,6 +621,13 @@ class ChatService:
                         "read_at": message.read_at if message.read_at else None,
                         "created_at": message.created_at,
                     }
+
+                    reactions = reactions_by_message.get(message.id)
+                    if reactions:
+                        message_data["message_data"] = {
+                            **(message_data["message_data"] or {}),
+                            "reactions": reactions,
+                        }
 
                     # Add offer data if message contains an offer
                     if message.message_type == "offer":
@@ -748,6 +793,39 @@ class ChatService:
             raise APIError("Failed to get room data")
 
     @staticmethod
+    def broadcast_message(message, sender_username: Optional[str] = None) -> None:
+        """Push a message saved over HTTP to everyone in the room, live.
+
+        The socket `message` handler emits to the room itself; the HTTP send
+        path did not, so a message sent over REST was saved but only appeared
+        for the other person after they reloaded the thread. Same event and
+        payload as the socket path. Best effort: the message is already saved.
+        """
+        try:
+            from main.extensions import socketio
+
+            socketio.emit(
+                "message",
+                {
+                    "id": message.id,
+                    "room_id": message.room_id,
+                    "sender_id": message.sender_id,
+                    "sender_username": sender_username,
+                    "content": message.content,
+                    "message_type": message.message_type,
+                    "message_data": message.message_data,
+                    "is_read": message.is_read,
+                    "created_at": message.created_at.isoformat()
+                    if message.created_at
+                    else None,
+                },
+                room=f"room_{message.room_id}",
+                namespace="/chat",
+            )
+        except Exception:
+            logger.exception("Could not broadcast message %s", message.id)
+
+    @staticmethod
     def send_message(
         user_id: str,
         room_id: int,
@@ -903,6 +981,18 @@ class ChatService:
                 session.add(chat_message)
                 session.flush()
 
+                # The offer itself. Without this row an offer message had no
+                # id to answer, so respond_to_offer could never find it and
+                # every Accept/Decline failed with "Offer not found".
+                offer = ChatOffer(
+                    message_id=chat_message.id,
+                    product_id=product_id,
+                    price=amount,
+                    status="pending",
+                )
+                session.add(offer)
+                session.flush()
+
                 # Update room's last message timestamp
                 room.last_message_at = datetime.utcnow()
 
@@ -931,6 +1021,7 @@ class ChatService:
 
                 return {
                     "id": chat_message.id,
+                    "room_id": chat_message.room_id,
                     "content": chat_message.content,
                     "message_type": chat_message.message_type,
                     "message_data": chat_message.message_data,
@@ -938,97 +1029,121 @@ class ChatService:
                     "sender_username": sender.username,
                     "is_read": chat_message.is_read,
                     "created_at": chat_message.created_at.isoformat(),
+                    "offer": {
+                        "id": offer.id,
+                        "product_id": product_id,
+                        "price": float(amount),
+                        "status": offer.status,
+                    },
                 }
 
+        except (ForbiddenError, NotFoundError):
+            raise
         except Exception as e:
             logger.error(f"Failed to send offer: {str(e)}")
             raise APIError("Failed to send offer")
 
+    #: What clients send -> what an offer's status becomes. The socket and the
+    #: app send "accept"/"reject"; "accepted"/"rejected" are accepted too.
+    OFFER_RESPONSES = {
+        "accept": "accepted",
+        "accepted": "accepted",
+        "reject": "rejected",
+        "rejected": "rejected",
+    }
+
     @staticmethod
-    def respond_to_offer(offer_id: int, user_id: str, response: str) -> Dict[str, Any]:
-        """Respond to a chat offer (accept/reject)"""
+    def respond_to_offer(
+        offer_id: int, user_id: str, response: str, message: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Accept or reject a price offer made in a chat.
+
+        Only the person the offer was made *to* can answer it, and only once:
+        an offer that is no longer pending is final. The result is plain data
+        (no ORM objects) so it can be returned over HTTP and emitted over the
+        socket alike.
+        """
+        status = ChatService.OFFER_RESPONSES.get(str(response or "").lower())
+        if not status:
+            raise ValidationError("Respond with accept or reject")
+
         try:
             with session_scope() as session:
-                # Get offer
                 offer = (
                     session.query(ChatOffer)
-                    .join(ChatMessage)
+                    .join(ChatMessage, ChatOffer.message_id == ChatMessage.id)
                     .filter(ChatOffer.id == offer_id)
                     .first()
                 )
-
                 if not offer:
                     raise NotFoundError("Offer not found")
 
-                # Verify user can respond to this offer
                 room = (
                     session.query(ChatRoom)
                     .filter(ChatRoom.id == offer.message.room_id)
                     .first()
                 )
-
-                if not room or (room.buyer_id != user_id and room.seller_id != user_id):
+                if not room or user_id not in (room.buyer_id, room.seller_id):
                     raise ForbiddenError("Access denied to this offer")
-                recipient_id = (
-                    room.seller_id if room.buyer_id == user_id else room.buyer_id
-                )
+                if offer.message.sender_id == user_id:
+                    raise ForbiddenError("You can't answer your own offer")
+                if offer.status != "pending":
+                    raise ConflictError(f"This offer was already {offer.status}")
 
-                # Update offer status
-                offer.status = response  # "accepted" or "rejected"
+                recipient_id = offer.message.sender_id
+                offer.status = status
 
-                # Create response message
+                note = (message or "").strip()
                 response_message = ChatMessage(
                     room_id=room.id,
                     sender_id=user_id,
-                    content=f"Offer {response}",
+                    content=note or f"Offer {status}",
                     message_type="offer_response",
-                    message_data={"offer_id": offer_id, "response": response},
+                    message_data={"offer_id": offer.id, "response": status},
                 )
-
                 session.add(response_message)
                 session.flush()
 
-                # Update room
                 room.last_message_at = datetime.utcnow()
+                if room.buyer_id == user_id:
+                    room.unread_count_seller += 1
+                else:
+                    room.unread_count_buyer += 1
+
+                result = {
+                    "offer_id": offer.id,
+                    "room_id": room.id,
+                    "status": status,
+                    "message": {
+                        "id": response_message.id,
+                        "room_id": room.id,
+                        "sender_id": user_id,
+                        "content": response_message.content,
+                        "message_type": "offer_response",
+                        "message_data": response_message.message_data,
+                        "is_read": False,
+                        "created_at": response_message.created_at.isoformat()
+                        if response_message.created_at
+                        else datetime.utcnow().isoformat(),
+                    },
+                }
                 session.commit()
 
-                try:
-                    NotificationService.create_notification(
-                        recipient_id,
-                        NotificationType.CHAT_OFFER_RESPONSE,
-                        actor_id=user_id,
-                        reference_type="chat_room",
-                        reference_id=str(room.id),
-                        metadata_={"response": response},
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to create chat offer response notification"
-                    )
+            try:
+                NotificationService.create_notification(
+                    recipient_id,
+                    NotificationType.CHAT_OFFER_RESPONSE,
+                    actor_id=user_id,
+                    reference_type="chat_room",
+                    reference_id=str(result["room_id"]),
+                    metadata_={"response": status},
+                )
+            except Exception:
+                logger.exception("Failed to create chat offer response notification")
 
-                # Send real-time notification
-                # ChatSocketManager.send_message_to_room(room.id, {
-                #     "type": "offer_response",
-                #     "message": {
-                #         "id": response_message.id,
-                #         "content": response_message.content,
-                #         "message_type": "offer_response",
-                #         "sender_id": response_message.sender_id,
-                #         "created_at": response_message.created_at.isoformat(),
-                #         "offer_response": {
-                #             "offer_id": offer_id,
-                #             "response": response,
-                #         }
-                #     }
-                # })
+            return result
 
-                return {
-                    "offer_id": offer_id,
-                    "status": response,
-                    "message": response_message,
-                }
-
-        except (ForbiddenError, NotFoundError):
+        except (ForbiddenError, NotFoundError, ValidationError, ConflictError):
             raise
         except Exception as e:
             logger.error(f"Failed to respond to offer: {str(e)}")

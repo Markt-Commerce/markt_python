@@ -213,4 +213,5 @@ jobs:
           tests/test_shop_discovery.py
           tests/test_unverified_account_safety.py
           tests/test_delivery_serviceability.py
+          tests/test_categories_endpoints_db.py
           -v --tb=short

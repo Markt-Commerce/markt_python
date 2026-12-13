@@ -1,5 +1,6 @@
 from decouple import AutoConfig
 from pathlib import Path
+from urllib.parse import urlsplit
 
 config = AutoConfig()
 
@@ -71,6 +72,28 @@ class Config:
         self.PAYMENT_CURRENCY = config("PAYMENT_CURRENCY", default="NGN")
         self.PAYMENT_GATEWAY = config("PAYMENT_GATEWAY", default="paystack")
 
+        # The rider account App Store and Play reviewers sign in with. They
+        # cannot receive a code, so this phone number always gets the fixed
+        # code below and nothing is sent. Both empty means there is no demo
+        # account, which is the default everywhere but the box the store
+        # builds point at.
+        self.DELIVERY_DEMO_PHONE = config("DELIVERY_DEMO_PHONE", default="")
+        self.DELIVERY_DEMO_OTP = config("DELIVERY_DEMO_OTP", default="")
+
+        # How rider sign-in codes are sent: channel names in the order to
+        # try them (see app/libs/otp_delivery.py). Email only by default, so
+        # SMS is never attempted before a sender ID is approved and a key
+        # is in place; production wants "sms,email".
+        self.OTP_CHANNELS = config("OTP_CHANNELS", default="email")
+        self.TERMII_API_KEY = config("TERMII_API_KEY", default="")
+        # Must be a sender ID approved on the Termii dashboard.
+        self.TERMII_SENDER_ID = config("TERMII_SENDER_ID", default="")
+        self.TERMII_CHANNEL = config("TERMII_CHANNEL", default="dnd")
+        # Per account: the Termii dashboard shows which one to use.
+        self.TERMII_BASE_URL = config(
+            "TERMII_BASE_URL", default="https://v3.api.termii.com"
+        )
+
         # API Base URL for callbacks and redirects
         # For production: https://api.yourdomain.com
         # For development: http://localhost:8000
@@ -94,6 +117,23 @@ class Config:
             or "127.0.0.1" in self.API_BASE_URL
         )
 
+        # Socket.IO checks the Origin header against an allowlist. ALLOWED_ORIGINS
+        # lists web frontends, but React Native's iOS WebSocket sends the
+        # server's *own* URL as its Origin -- so the app's chat and notification
+        # sockets were refused ("<api> is not an accepted origin") wherever the
+        # API host was not also listed as a frontend. A client talking to the
+        # server's own origin is same-origin; always allow it.
+        api_origin = ""
+        if self.API_BASE_URL:
+            parsed = urlsplit(self.API_BASE_URL)
+            if parsed.scheme and parsed.netloc:
+                api_origin = f"{parsed.scheme}://{parsed.netloc}"
+        self.SOCKET_ALLOWED_ORIGINS = self.ALLOWED_ORIGINS + (
+            [api_origin]
+            if api_origin and api_origin not in self.ALLOWED_ORIGINS
+            else []
+        )
+
         # Web app base URL for payment redirects
         # For production: https://marktcommerce.com/app
         # For development: http://localhost:3000
@@ -109,12 +149,47 @@ class Config:
         # Mobile app deep link scheme for payment redirects (e.g. markt://)
         self.MOBILE_APP_SCHEME = config("MOBILE_APP_SCHEME", default="markt://")
 
+        # Admin console (the separate mark_admin_nextjs app). Staff sign in
+        # here and accept invites; the invite email's link is built from this.
+        self.ADMIN_CONSOLE_BASE_URL = config(
+            "ADMIN_CONSOLE_BASE_URL",
+            default=(
+                "http://localhost:3001"
+                if self.ENV == "development"
+                else "https://admin.marktcommerce.com"
+            ),
+        ).rstrip("/")
+
+        # How long an admin invite link stays valid.
+        self.ADMIN_INVITE_TTL_HOURS = config(
+            "ADMIN_INVITE_TTL_HOURS", default=72, cast=int
+        )
+
+        # Bootstrap super admin (env-seed). When both email and password are
+        # set and NO admin exists yet, one super_admin is created at startup
+        # (and by `flask seed-admin`, which CI can run with GitHub secrets).
+        # Idempotent: a no-op the moment any admin exists, so it is safe to
+        # leave configured. See app/admin/provisioning.ensure_bootstrap_admin.
+        self.BOOTSTRAP_SUPERADMIN_EMAIL = config(
+            "BOOTSTRAP_SUPERADMIN_EMAIL", default=""
+        )
+        self.BOOTSTRAP_SUPERADMIN_PASSWORD = config(
+            "BOOTSTRAP_SUPERADMIN_PASSWORD", default=""
+        )
+        self.BOOTSTRAP_SUPERADMIN_USERNAME = config(
+            "BOOTSTRAP_SUPERADMIN_USERNAME", default=""
+        )
+
         # AWS Configuration
         self.AWS_ACCESS_KEY = config("AWS_ACCESS_KEY", default="")
         self.AWS_SECRET_KEY = config("AWS_SECRET_KEY", default="")
         self.AWS_REGION = config("AWS_REGION", default="us-east-1")
         self.AWS_S3_BUCKET = config("AWS_S3_BUCKET", default="markt-media")
         self.CDN_DOMAIN = config("CDN_DOMAIN", default="")
+        # Local/demo only: serve media keys from a plain HTTP origin (e.g. the
+        # nginx container in docker-compose.demo.yml) instead of S3/CDN. Takes
+        # precedence over CDN_DOMAIN when set; leave empty everywhere else.
+        self.MEDIA_BASE_URL = config("MEDIA_BASE_URL", default="").rstrip("/")
 
         # Email Configuration (Resend)
         self.RESEND_API_KEY = config("RESEND_API_KEY", default="")
@@ -194,6 +269,34 @@ class Config:
         # sign-in, and the Services ID for a web/Android one. Both accepted.
         self.APPLE_BUNDLE_ID = config("APPLE_BUNDLE_ID", default="")
         self.APPLE_SERVICES_ID = config("APPLE_SERVICES_ID", default="")
+
+        # --- Markt Business --------------------------------------------------
+        # The one place these are read. Clients never decide for themselves:
+        # they fetch GET /api/v1/business/config, which is built from these by
+        # app.business.features.
+        #
+        # BUSINESS_SUBSCRIPTIONS_ENABLED off means the is_business tag is free
+        # to anyone who sets up a business profile, and every subscription
+        # page and badge is hidden. On means the tag only counts while the
+        # account holds an active subscription (app.business.entitlements).
+        self.BUSINESS_MODE_ENABLED = config(
+            "BUSINESS_MODE_ENABLED", default=True, cast=bool
+        )
+        self.BUSINESS_REGISTRATION_ENABLED = config(
+            "BUSINESS_REGISTRATION_ENABLED", default=True, cast=bool
+        )
+        self.BUSINESS_DISCOVERY_ENABLED = config(
+            "BUSINESS_DISCOVERY_ENABLED", default=True, cast=bool
+        )
+        self.BUSINESS_PROCUREMENT_ENABLED = config(
+            "BUSINESS_PROCUREMENT_ENABLED", default=True, cast=bool
+        )
+        self.BUSINESS_SUBSCRIPTIONS_ENABLED = config(
+            "BUSINESS_SUBSCRIPTIONS_ENABLED", default=False, cast=bool
+        )
+        self.BUSINESS_VERIFICATION_ENABLED = config(
+            "BUSINESS_VERIFICATION_ENABLED", default=False, cast=bool
+        )
 
     @property
     def GOOGLE_AUDIENCES(self) -> list:

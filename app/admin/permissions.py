@@ -51,6 +51,20 @@ class Permission:
     SELLER_FEATURE = "seller.feature"
     SELLER_MARKET_REVIEW = "seller.market_review"
 
+    # Markt Business verification. Same split as sellers: support can look,
+    # catalog decides.
+    BUSINESS_VIEW = "business.view"
+    BUSINESS_VERIFY = "business.verify"
+
+    # The category tree and tag list every shop and product is filed under.
+    # Shared by the whole marketplace, so editing it is a catalog decision.
+    CATALOG_MANAGE = "catalog.manage"
+    # Delivery users (riders). Riders never self-register: staff create the
+    # account (DeliveryUser) and the rider then signs in with phone + OTP.
+    # DELIVERY_REGISTER covers both the single and the bulk create.
+    DELIVERY_VIEW = "delivery.view"
+    DELIVERY_REGISTER = "delivery.register"
+
 
 def all_permissions() -> set:
     """Every permission defined on :class:`Permission` (the super_admin set)."""
@@ -71,6 +85,7 @@ ROLE_PERMISSIONS = {
         Permission.USER_VERIFY_EMAIL,
         Permission.USER_FORCE_LOGOUT,
         Permission.SELLER_VIEW,
+        Permission.BUSINESS_VIEW,
     },
     AdminRole.MODERATION: {
         Permission.USER_VIEW,
@@ -91,11 +106,18 @@ ROLE_PERMISSIONS = {
         Permission.SELLER_SUSPEND,
         Permission.SELLER_FEATURE,
         Permission.SELLER_MARKET_REVIEW,
+        Permission.BUSINESS_VIEW,
+        Permission.BUSINESS_VERIFY,
+        Permission.CATALOG_MANAGE,
     },
     AdminRole.LOGISTICS: {
         Permission.USER_VIEW,
         Permission.SELLER_VIEW,
         Permission.SELLER_MARKET_REVIEW,
+        # Logistics staff run the rider roster: they can see delivery users
+        # and register new ones (single or in bulk).
+        Permission.DELIVERY_VIEW,
+        Permission.DELIVERY_REGISTER,
     },
 }
 

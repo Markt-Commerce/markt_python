@@ -46,6 +46,13 @@ services:
       - SECRET_KEY=dev-secret-key
       - PAYSTACK_SECRET_KEY=sk_test_your_secret_key_here
       - PAYSTACK_PUBLIC_KEY=pk_test_your_public_key_here
+      # First super_admin, seeded at startup when set (see
+      # app/admin/provisioning.ensure_bootstrap_admin). Opt-in from your shell
+      # env; unset = no seed. Only the web app carries these, not the worker,
+      # so a single process seeds. Password needs 8+ chars, upper+lower+digit.
+      - BOOTSTRAP_SUPERADMIN_EMAIL=${BOOTSTRAP_SUPERADMIN_EMAIL:-}
+      - BOOTSTRAP_SUPERADMIN_PASSWORD=${BOOTSTRAP_SUPERADMIN_PASSWORD:-}
+      - BOOTSTRAP_SUPERADMIN_USERNAME=${BOOTSTRAP_SUPERADMIN_USERNAME:-}
     ports:
       - "8000:8000"
     volumes:

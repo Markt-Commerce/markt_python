@@ -3,7 +3,7 @@ import logging
 
 # project imports
 from external.database import db
-from app.libs.session import session_scope
+from app.libs.session import read_scope, session_scope
 from app.libs.pagination import Paginator
 from app.libs.errors import NotFoundError, ValidationError, APIError
 
@@ -61,7 +61,10 @@ class CategoryService:
     @staticmethod
     def get_category_products(category_id, page=1, per_page=20):
         """Get paginated products in category"""
-        with session_scope() as session:
+        # read_scope, not session_scope: the payload is serialised after this
+        # returns, and a commit would expire every loaded product and turn
+        # the eager loads below back into one query per row.
+        with read_scope() as session:
             # Verify category exists
             category = session.query(Category).get(category_id)
             if not category:
@@ -69,6 +72,7 @@ class CategoryService:
 
             # Build query for products in category
             from app.products.models import Product
+            from app.users.models import Seller
 
             base_query = (
                 session.query(Product)
@@ -79,9 +83,11 @@ class CategoryService:
                 )
                 .options(
                     db.joinedload(Product.categories),
-                    db.joinedload(Product.seller).joinedload(
-                        db.relationship("Seller").user
-                    ),
+                    # Was joinedload(db.relationship("Seller").user): a fresh,
+                    # unmapped relationship has no `.user`, so every call
+                    # raised AttributeError('user') and the endpoint was a
+                    # permanent 500.
+                    db.joinedload(Product.seller).joinedload(Seller.user),
                 )
             )
 
@@ -148,10 +154,16 @@ class TagService:
     @staticmethod
     def get_popular_tags(limit=20):
         """Get most used tags"""
-        with session_scope() as session:
+        # Ranked by how many products carry the tag. This used
+        # array_length(Tag.products, 1), which hands Postgres a relationship as
+        # if it were an array column and failed on every call.
+        with read_scope() as session:
+            usage = db.func.count(ProductTag.product_id)
             return (
                 session.query(Tag)
-                .order_by(db.func.array_length(Tag.products, 1).desc())
+                .outerjoin(ProductTag, ProductTag.tag_id == Tag.id)
+                .group_by(Tag.id)
+                .order_by(usage.desc(), Tag.name.asc())
                 .limit(limit)
                 .all()
             )

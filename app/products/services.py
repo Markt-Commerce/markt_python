@@ -156,6 +156,11 @@ class ProductService:
                     or_(Product.name.ilike(search), Product.description.ilike(search))
                 )
 
+            if PRODUCT_FILTER_KEYS["SELLER_ID"] in args:
+                paginator.query = paginator.query.filter(
+                    Product.seller_id == args[PRODUCT_FILTER_KEYS["SELLER_ID"]]
+                )
+
             if PRODUCT_FILTER_KEYS["MIN_PRICE"] in args:
                 paginator.query = paginator.query.filter(
                     Product.price >= args[PRODUCT_FILTER_KEYS["MIN_PRICE"]]
