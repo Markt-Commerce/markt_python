@@ -343,7 +343,8 @@ class AdminDeliveryUserListQuerySchema(Schema):
 
 class AdminInviteListResponseSchema(Schema):
     items = fields.List(fields.Nested(AdminInviteSchema))
-    
+
+
 class AdminDeliveryUserListResponseSchema(Schema):
     items = fields.List(fields.Nested(AdminDeliveryUserSchema))
     page = fields.Int()
@@ -376,6 +377,8 @@ class AdminInviteAcceptResultSchema(Schema):
     admin_role = fields.Str()
     created = fields.Bool()
     user_id = fields.Str()
+
+
 class AdminDeliveryUserRegisterSchema(Schema):
     """Body for registering one delivery user. Mirrors the rider app's own
     DeliveryRegisterRequestSchema so the two paths validate identically."""

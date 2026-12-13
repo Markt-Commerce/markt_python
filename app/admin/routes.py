@@ -691,6 +691,8 @@ class AdminInviteAccept(MethodView):
             )
         except APIError as e:
             abort(e.status_code, message=e.message)
+
+
 @bp.route("/delivery-users/bulk")
 class AdminDeliveryUsersBulk(MethodView):
     @login_required
