@@ -590,10 +590,25 @@ class AdminInvites(MethodView):
     def get(self, args):
         """List invites, filterable by status (pending/accepted/revoked/expired)."""
         return AdminInviteService.list_invites(
-          status=args.get("status"),
+            status=args.get("status"),
             page=args.get("page", 1),
             per_page=args.get("per_page", 20),
         )
+
+    @login_required
+    @require_permission(Permission.USER_MANAGE_STAFF)
+    @bp.arguments(AdminInviteCreateSchema)
+    @bp.response(201, AdminInviteSchema)
+    def post(self, data):
+        """Invite someone to the admin console as a staff role."""
+        try:
+            return AdminInviteService.create(
+                current_user, data["email"], data["admin_role"]
+            )
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+
 # ==================== Delivery users (riders) ====================
 # Riders never self-register: staff create the account here and the rider
 # then signs in with phone + OTP (see app.deliveries.routes DeliveryLogin).
@@ -615,18 +630,6 @@ class AdminDeliveryUsers(MethodView):
         )
 
     @login_required
-    @require_permission(Permission.USER_MANAGE_STAFF)
-    @bp.arguments(AdminInviteCreateSchema)
-    @bp.response(201, AdminInviteSchema)
-    def post(self, data):
-        """Invite someone to the admin console as a staff role."""
-        try:
-            return AdminInviteService.create(
-                current_user, data["email"], data["admin_role"]
-            )
-          except APIError as e:
-            abort(e.status_code, message=e.message)
-          
     @require_permission(Permission.DELIVERY_REGISTER)
     @bp.arguments(AdminDeliveryUserRegisterSchema)
     @bp.response(201, AdminDeliveryUserSchema)
