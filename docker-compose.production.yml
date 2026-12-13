@@ -76,6 +76,14 @@ services:
       - SECRET_KEY=${SECRET_KEY}
       - PAYSTACK_SECRET_KEY=${PAYSTACK_SECRET_KEY}
       - PAYSTACK_PUBLIC_KEY=${PAYSTACK_PUBLIC_KEY}
+      # Seeds the first super_admin on boot (app/admin/provisioning.
+      # ensure_bootstrap_admin, called from create_app), a no-op once one
+      # exists. Only the web app carries these: the celery worker boots the
+      # same create_app, so leaving them off it keeps seeding to one process.
+      # Supply them in the host .env; leave unset to skip seeding.
+      - BOOTSTRAP_SUPERADMIN_EMAIL=${BOOTSTRAP_SUPERADMIN_EMAIL:-}
+      - BOOTSTRAP_SUPERADMIN_PASSWORD=${BOOTSTRAP_SUPERADMIN_PASSWORD:-}
+      - BOOTSTRAP_SUPERADMIN_USERNAME=${BOOTSTRAP_SUPERADMIN_USERNAME:-}
     ports:
       - "8000:8000"
     volumes:
