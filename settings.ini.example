@@ -113,9 +113,9 @@ ADMIN_INVITE_TTL_HOURS=72
 # Bootstrap super admin (env-seed) -- the no-SSH alternative to `flask
 # create-admin`. When both EMAIL and PASSWORD are set and NO admin exists yet,
 # one super_admin is created at startup and by `flask seed-admin`. Idempotent:
-# a no-op once any admin exists, so it is safe to leave set. In CI/deploy,
-# inject these from secrets (e.g. GitHub Actions secrets) and run
-# `flask seed-admin` as a one-off step after `flask db upgrade`.
+# a no-op once any admin exists, so it is safe to leave set. On deploy these
+# are read from here (or injected from secrets) and the app seeds on boot;
+# `flask seed-admin` after `flask db upgrade` does the same explicitly.
 BOOTSTRAP_SUPERADMIN_EMAIL=
 BOOTSTRAP_SUPERADMIN_PASSWORD=
 BOOTSTRAP_SUPERADMIN_USERNAME=
