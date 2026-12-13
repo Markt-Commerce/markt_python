@@ -228,11 +228,18 @@ jobs:
         env:
           FLASK_APP: main.setup:create_flask_app
           BOOTSTRAP_SUPERADMIN_EMAIL: boss@markt.co
-          BOOTSTRAP_SUPERADMIN_PASSWORD: Sup3rSecret
-          BOOTSTRAP_SUPERADMIN_USERNAME: bootstrap_admin
+          BOOTSTRAP_SUPERADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_SUPERADMIN_PASSWORD }}
+          BOOTSTRAP_SUPERADMIN_USERNAME: ${{ secrets.BOOTSTRAP_SUPERADMIN_USERNAME }}
           PGPASSWORD: markt123
         run: |
           set -euo pipefail
+          # The seed is a silent no-op without a password, which would surface
+          # here only as the cryptic count check below. Fail loudly instead if
+          # the repo secret is missing or empty.
+          if [ -z "${BOOTSTRAP_SUPERADMIN_PASSWORD}" ]; then
+            echo "::error::BOOTSTRAP_SUPERADMIN_PASSWORD repo secret is unset or empty." >&2
+            exit 1
+          fi
           # Seed, then seed again: the second run must be a no-op, proving the
           # bootstrap is idempotent and safe to run on every deploy.
           flask seed-admin
