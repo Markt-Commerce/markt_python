@@ -56,6 +56,12 @@ class Permission:
     BUSINESS_VIEW = "business.view"
     BUSINESS_VERIFY = "business.verify"
 
+    # Delivery users (riders). Riders never self-register: staff create the
+    # account (DeliveryUser) and the rider then signs in with phone + OTP.
+    # DELIVERY_REGISTER covers both the single and the bulk create.
+    DELIVERY_VIEW = "delivery.view"
+    DELIVERY_REGISTER = "delivery.register"
+
 
 def all_permissions() -> set:
     """Every permission defined on :class:`Permission` (the super_admin set)."""
@@ -104,6 +110,10 @@ ROLE_PERMISSIONS = {
         Permission.USER_VIEW,
         Permission.SELLER_VIEW,
         Permission.SELLER_MARKET_REVIEW,
+        # Logistics staff run the rider roster: they can see delivery users
+        # and register new ones (single or in bulk).
+        Permission.DELIVERY_VIEW,
+        Permission.DELIVERY_REGISTER,
     },
 }
 
