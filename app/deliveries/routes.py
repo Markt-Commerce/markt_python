@@ -6,8 +6,9 @@ from flask_login import login_required, login_user, current_user
 from marshmallow import fields
 
 # project imports
-from app.libs.decorators import admin_required
+from app.libs.decorators import admin_required, require_permission
 from app.libs.schemas import PaginationQueryArgs
+from app.admin.permissions import Permission
 
 # app imports
 from .schemas import (
@@ -88,10 +89,19 @@ class DeliveryLogin(MethodView):
 
 @bp.route("/auth/register")
 class DeliveryRegister(MethodView):
+    @login_required
+    @require_permission(Permission.DELIVERY_REGISTER)
     @bp.arguments(DeliveryRegisterRequestSchema, location="json")
     @bp.response(201, DeliveryRegisterResponseSchema)
     def post(self, data):
-        """Register a new delivery partner"""
+        """Register a new delivery partner.
+
+        Staff-only: riders do not sign themselves up. A staff member with
+        ``delivery.register`` creates the account (the admin console calls
+        the richer POST /admin/delivery-users, which also audits); the rider
+        then signs in here with phone + OTP. Left mounted so an existing
+        operator tool keeps working, but no longer open to the public.
+        """
         return DeliveryService.register_delivery_partner(data)
 
 

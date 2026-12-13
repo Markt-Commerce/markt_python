@@ -10,114 +10,24 @@ sign in through ``AdminAuthService.login``, which needs neither.
 
 An existing address is never taken over silently. ``--promote`` grants the role
 to that account and leaves its password alone; without it the command refuses.
+
+The actual work lives in :mod:`app.admin.provisioning`, shared with the
+environment/CI bootstrap seed (``flask seed-admin``) and the invite flow.
 """
 
 import click
 from flask.cli import with_appcontext
-from marshmallow import ValidationError as SchemaValidationError
 
 from app.admin.permissions import AdminRole
-from app.admin.services import AdminAuditService
+from app.admin.provisioning import (
+    AdminProvisionError,
+    ensure_bootstrap_admin,
+    provision_admin,
+)
 from app.libs.session import session_scope
 from app.users.models import User
-from app.users.schemas import UserRegisterSchema
-from app.users.services import unique_username
 
 ROLE_CHOICES = [role.value for role in AdminRole]
-
-# The audit log requires an actor, and a shell on the server has no signed-in
-# staff member to name. The account itself stands in; this reason is what
-# tells a reader the grant came from the box rather than the console.
-CLI_REASON = "flask create-admin (server CLI)"
-
-
-class AdminProvisionError(Exception):
-    """A refusal the operator can act on, shown without a traceback."""
-
-
-def validate_password(password: str) -> None:
-    """The customer signup rules, so staff passwords are no weaker."""
-    try:
-        UserRegisterSchema().fields["password"].deserialize(password)
-    except SchemaValidationError as e:
-        raise AdminProvisionError(" ".join(e.messages)) from e
-
-
-def provision_admin(
-    session,
-    email: str,
-    role: str,
-    password: str = None,
-    username: str = None,
-    promote: bool = False,
-):
-    """Create a staff account, or grant ``role`` to an existing one.
-
-    Returns ``(user, created)``. Writes on the caller's session together with
-    an audit row, so the account and its record of creation commit as one.
-    """
-    email = email.strip().lower()
-    AdminRole(role)  # unknown roles fail here rather than granting nothing
-
-    user = session.query(User).filter(User.email == email).first()
-    if user:
-        if user.deleted_at:
-            raise AdminProvisionError(f"{email} belongs to a deleted account.")
-        if not promote:
-            raise AdminProvisionError(
-                f"{email} already has an account. Re-run with --promote to "
-                f"grant it the {role} role (its password is left unchanged)."
-            )
-        before = {"admin_role": user.admin_role}
-        user.admin_role = role
-        AdminAuditService.record(
-            session,
-            user,
-            "user.role_change",
-            target_type="user",
-            target_id=user.id,
-            reason=f"{CLI_REASON} --promote",
-            before=before,
-            after={"admin_role": role},
-        )
-        return user, False
-
-    if not password:
-        raise AdminProvisionError("A password is required for a new account.")
-    validate_password(password)
-
-    username = (username or "").strip()
-    if username:
-        if session.query(User).filter(User.username == username).first():
-            raise AdminProvisionError(f"Username {username!r} is already taken.")
-    else:
-        username = unique_username(session, email)
-
-    user = User(
-        email=email,
-        username=username,
-        is_buyer=False,
-        is_seller=False,
-        is_active=True,
-        # Created by an operator on the server, not through a signup the
-        # address owner could have mistyped.
-        email_verified=True,
-        admin_role=role,
-    )
-    user.set_password(password)
-    session.add(user)
-    session.flush()
-
-    AdminAuditService.record(
-        session,
-        user,
-        "user.create_admin",
-        target_type="user",
-        target_id=user.id,
-        reason=CLI_REASON,
-        after={"email": email, "admin_role": role},
-    )
-    return user, True
 
 
 @click.command("create-admin")
@@ -165,3 +75,23 @@ def create_admin(email, role, username, promote, password):
 
     verb = "Created" if created else "Promoted"
     click.echo(f"{verb} {role} {user_email} (id {user_id}, username {user_name}).")
+
+
+@click.command("seed-admin")
+@with_appcontext
+def seed_admin():
+    """Seed the first super_admin from BOOTSTRAP_SUPERADMIN_* env vars.
+
+    The non-interactive counterpart to ``create-admin``, for CI/deploy: it
+    reads the address and password from the environment (e.g. GitHub secrets)
+    and creates a super_admin only if none exists yet. Safe to run on every
+    deploy -- it does nothing once an admin is present.
+    """
+    email = ensure_bootstrap_admin()
+    if email:
+        click.echo(f"Seeded super_admin (id {email}).")
+    else:
+        click.echo(
+            "No seed performed (an admin already exists, or "
+            "BOOTSTRAP_SUPERADMIN_EMAIL/PASSWORD is unset)."
+        )

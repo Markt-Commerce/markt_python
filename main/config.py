@@ -149,6 +149,37 @@ class Config:
         # Mobile app deep link scheme for payment redirects (e.g. markt://)
         self.MOBILE_APP_SCHEME = config("MOBILE_APP_SCHEME", default="markt://")
 
+        # Admin console (the separate mark_admin_nextjs app). Staff sign in
+        # here and accept invites; the invite email's link is built from this.
+        self.ADMIN_CONSOLE_BASE_URL = config(
+            "ADMIN_CONSOLE_BASE_URL",
+            default=(
+                "http://localhost:3001"
+                if self.ENV == "development"
+                else "https://admin.marktcommerce.com"
+            ),
+        ).rstrip("/")
+
+        # How long an admin invite link stays valid.
+        self.ADMIN_INVITE_TTL_HOURS = config(
+            "ADMIN_INVITE_TTL_HOURS", default=72, cast=int
+        )
+
+        # Bootstrap super admin (env-seed). When both email and password are
+        # set and NO admin exists yet, one super_admin is created at startup
+        # (and by `flask seed-admin`, which CI can run with GitHub secrets).
+        # Idempotent: a no-op the moment any admin exists, so it is safe to
+        # leave configured. See app/admin/provisioning.ensure_bootstrap_admin.
+        self.BOOTSTRAP_SUPERADMIN_EMAIL = config(
+            "BOOTSTRAP_SUPERADMIN_EMAIL", default=""
+        )
+        self.BOOTSTRAP_SUPERADMIN_PASSWORD = config(
+            "BOOTSTRAP_SUPERADMIN_PASSWORD", default=""
+        )
+        self.BOOTSTRAP_SUPERADMIN_USERNAME = config(
+            "BOOTSTRAP_SUPERADMIN_USERNAME", default=""
+        )
+
         # AWS Configuration
         self.AWS_ACCESS_KEY = config("AWS_ACCESS_KEY", default="")
         self.AWS_SECRET_KEY = config("AWS_SECRET_KEY", default="")
