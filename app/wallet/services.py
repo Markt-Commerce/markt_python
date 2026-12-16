@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.exc import IntegrityError
 
+from app.libs.datetime_utils import iso_utc
 from app.libs.errors import APIError, NotFoundError, ValidationError, ConflictError
 from app.libs.session import session_scope
 from app.libs.money import to_money, to_subunit
@@ -131,9 +132,7 @@ class WalletService:
                         "reference_type": entry.reference_type.value,
                         "reference_id": entry.reference_id,
                         "description": entry.description,
-                        "created_at": (
-                            entry.created_at.isoformat() if entry.created_at else None
-                        ),
+                        "created_at": iso_utc(entry.created_at),
                     }
                     for entry in entries
                 ],
@@ -550,9 +549,7 @@ class WalletService:
                         ),
                         "paystack_transfer_ref": row.paystack_transfer_ref,
                         "failure_reason": row.failure_reason,
-                        "created_at": (
-                            row.created_at.isoformat() if row.created_at else None
-                        ),
+                        "created_at": iso_utc(row.created_at),
                     }
                     for row in rows
                 ],

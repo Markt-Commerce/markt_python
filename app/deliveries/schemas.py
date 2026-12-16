@@ -1,5 +1,15 @@
 from marshmallow import Schema, fields, validate
+from app.libs.datetime_utils import ensure_timezone_aware
 from app.libs.schemas import PaginationSchema
+
+
+class UtcDateTime(fields.DateTime):
+    """Columns are stored naive UTC; write them out with their offset."""
+
+    def _serialize(self, value, attr, obj, **kwargs):
+        if value is not None:
+            value = ensure_timezone_aware(value)
+        return super()._serialize(value, attr, obj, **kwargs)
 
 
 class DeliveryLoginRequestSchema(Schema):
@@ -228,7 +238,7 @@ class DeliveryJobSchema(Schema):
     assignment_id = fields.String()
     order_id = fields.String()
     order_number = fields.String(allow_none=True)
-    assigned_at = fields.DateTime(allow_none=True)
+    assigned_at = UtcDateTime(allow_none=True)
     logistical_status = fields.String(allow_none=True)
     seller_name = fields.String(allow_none=True)
     seller_image = fields.String(allow_none=True)
