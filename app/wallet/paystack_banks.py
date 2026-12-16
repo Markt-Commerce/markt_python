@@ -23,6 +23,19 @@ BANK_LIST_CACHE_KEY = "paystack:banks:{currency}"
 # day of staleness is harmless and saves a round trip on every withdrawal.
 BANK_LIST_TTL_SECONDS = 24 * 60 * 60
 
+# Paystack's test bank. With test keys, account lookups at real banks are
+# capped at three a day ("Test mode daily limit of 3 live bank resolves
+# exceeded. Use test bank codes 001"), and 001 is not in /bank -- so without
+# this, withdrawals cannot be tried in dev or staging past the third lookup.
+# Account 0000000000 resolves there. Never offered with live keys.
+TEST_BANK = {
+    "id": -1,
+    "name": "Test Bank (Paystack test mode)",
+    "code": "001",
+    "slug": "paystack-test-bank",
+    "type": "nuban",
+}
+
 
 class PaystackBankClient:
     BASE_URL = "https://api.paystack.co"
@@ -42,7 +55,7 @@ class PaystackBankClient:
         try:
             cached = redis_client.get(cache_key)
             if cached:
-                return json.loads(cached)
+                return cls._with_test_bank(json.loads(cached))
         except Exception as exc:  # cache is an optimisation, never a dependency
             logger.warning("Bank list cache read failed: %s", exc)
 
@@ -82,7 +95,22 @@ class PaystackBankClient:
         except Exception as exc:
             logger.warning("Bank list cache write failed: %s", exc)
 
-        return banks
+        return cls._with_test_bank(banks)
+
+    @staticmethod
+    def _with_test_bank(banks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Put Paystack's test bank first, in test mode only.
+
+        Added after the cache rather than stored in it, so a switch to live
+        keys can never serve it from a day-old cached list."""
+        from app.payments.services import PaymentService
+
+        key = PaymentService.PAYSTACK_SECRET_KEY or ""
+        if not key.startswith("sk_test_"):
+            return banks
+        if any(b.get("code") == TEST_BANK["code"] for b in banks):
+            return banks
+        return [dict(TEST_BANK)] + banks
 
     @staticmethod
     def _dedupe_by_code(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
