@@ -7,6 +7,7 @@ from marshmallow import fields
 
 # project imports
 from app.libs.decorators import admin_required, require_permission
+from app.libs.errors import APIError
 from app.libs.schemas import PaginationQueryArgs
 from app.admin.permissions import Permission
 
@@ -51,6 +52,8 @@ from .schemas import (
     DeliveryFailureSchema,
     DeliveryFailureResolveRequestSchema,
     DeliveryFailureCompleteRequestSchema,
+    RiderPayoutAccountSchema,
+    RiderPayoutAccountResponseSchema,
 )
 from app.libs.auth_tokens import generate_auth_token
 from .services import DeliveryService
@@ -158,6 +161,28 @@ class DeliveryPartnerPhoto(MethodView):
         stream = BytesIO(file.read())
         stream.seek(0)
         return DeliveryService.upload_profile_picture(current_user.id, stream, filename)
+
+
+@bp.route("/partners/me/payout-account")
+class DeliveryPartnerPayoutAccount(MethodView):
+    @login_required
+    @bp.arguments(RiderPayoutAccountSchema)
+    @bp.response(201, RiderPayoutAccountResponseSchema)
+    def post(self, data):
+        """Register the rider's bank account and create their Paystack
+        subaccount, so their share of the at-handover charge can be split
+        directly to them (payment-at-handover model)."""
+        from app.wallet.services import WalletService
+
+        try:
+            return WalletService.register_rider_payout_account(
+                current_user.id,
+                bank_code=data["bank_code"],
+                account_number=data["account_number"],
+                account_name=data["account_name"],
+            )
+        except APIError as e:
+            abort(e.status_code, message=e.message)
 
 
 @bp.route("/partners/me/status")
