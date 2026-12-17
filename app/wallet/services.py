@@ -711,6 +711,17 @@ class WalletService:
         currency: str = "NGN",
     ) -> WalletEntry:
         """Debit buyer wallet for an order payment."""
+        from app.payments.mode import handover_mode
+
+        # Paying for an order from a wallet balance only makes sense when Markt
+        # holds that balance -- which payment-at-handover does not allow. (In
+        # practice create_payment already refuses in handover mode, so this is
+        # a backstop.)
+        if handover_mode():
+            raise ValidationError(
+                "Wallet payments are disabled on this deployment; "
+                "payment is taken at handover."
+            )
         return WalletService.debit(
             user_id,
             amount,
@@ -732,8 +743,17 @@ class WalletService:
         """Create a pending top-up and return Paystack authorization URL."""
         import requests
         from app.payments.services import PaymentService
+        from app.payments.mode import handover_mode
         from app.users.models import User
         from main.config import settings
+
+        # Topping up a wallet means Markt holds customer money, which the
+        # payment-at-handover model forbids. Existing balances can still be
+        # withdrawn or spent down, but no new funds are taken in.
+        if handover_mode():
+            raise ValidationError(
+                "Wallet top-ups are disabled on this deployment."
+            )
 
         amount = to_money(amount)
         if amount is None or amount < 100:
@@ -1030,6 +1050,56 @@ class WalletService:
                 "seller_id": seller.id,
                 "subaccount_code": seller.paystack_subaccount_code,
                 "account_name": seller.payout_account_name,
+                "account_number_masked": account_number[-4:].rjust(
+                    len(account_number), "*"
+                ),
+            }
+
+    @staticmethod
+    def register_rider_payout_account(
+        rider_id: str,
+        *,
+        bank_code: str,
+        account_number: str,
+        account_name: str,
+    ) -> Dict[str, Any]:
+        """Register a rider's bank details and create their Paystack subaccount.
+
+        The delivery partner's cut of the at-handover charge is split directly
+        to this subaccount, so a rider must set one up before they can be paid
+        through the split. Mirrors register_seller_payout_account; the rider is
+        a DeliveryUser rather than a Seller.
+        """
+        from app.deliveries.models import DeliveryUser
+
+        with session_scope() as session:
+            rider = session.query(DeliveryUser).get(rider_id)
+            if not rider:
+                raise NotFoundError("Rider not found")
+            if rider.paystack_subaccount_code:
+                raise ConflictError("Rider payout account already registered")
+            business_name = rider.name or f"Rider {rider_id}"
+
+        subaccount = PaystackSubaccountClient.create_subaccount(
+            business_name=business_name,
+            bank_code=bank_code,
+            account_number=account_number,
+            # The rider's share is set per transaction via the dynamic split,
+            # so the subaccount's standing percentage is zero.
+            percentage_charge=0,
+        )
+
+        with session_scope() as session:
+            rider = session.query(DeliveryUser).get(rider_id)
+            rider.paystack_subaccount_code = subaccount["subaccount_code"]
+            rider.payout_bank_code = bank_code
+            rider.payout_account_number = account_number
+            rider.payout_account_name = account_name
+            session.flush()
+            return {
+                "rider_id": rider.id,
+                "subaccount_code": rider.paystack_subaccount_code,
+                "account_name": rider.payout_account_name,
                 "account_number_masked": account_number[-4:].rjust(
                     len(account_number), "*"
                 ),

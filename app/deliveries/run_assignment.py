@@ -172,6 +172,16 @@ class DeliveryRunAssignmentService:
             if delivery_user.status == DeliveryStatus.SUSPENDED:
                 raise ForbiddenError("Your account has been suspended")
 
+            # Payment-at-handover splits the rider's share to their subaccount
+            # at the door; without a payout account they cannot be paid and so
+            # cannot take the run. (Escrow pays from the wallet -- no gate.)
+            from app.payments.mode import handover_mode
+
+            if handover_mode() and not delivery_user.paystack_subaccount_code:
+                raise ValidationError(
+                    "Set up your payout account before accepting deliveries."
+                )
+
             # One run at a time.
             #
             # Single orders have been capped at MAX_CONCURRENT_ORDERS

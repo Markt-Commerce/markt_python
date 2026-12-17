@@ -172,6 +172,37 @@ class CheckoutPaymentResponseSchema(Schema):
     )
 
 
+class PaymentConfigSchema(Schema):
+    """Public payment configuration, so a single frontend build can adapt to
+    whichever server it points at (test = handover, live = escrow until the
+    flip). No secrets -- the Paystack *public* key only."""
+
+    payment_mode = fields.Str()
+    payment_at_handover = fields.Bool()
+    currency = fields.Str()
+    paystack_public_key = fields.Str()
+
+
+class HandoverPaymentInitializeSchema(Schema):
+    """Start the at-handover charge for an order whose goods are ready to hand
+    over. The order already exists (placed unpaid), so only the platform hint
+    is needed; the amount and the seller/rider split are derived server-side."""
+
+    platform = fields.Str(missing="web")
+
+
+class HandoverPaymentResponseSchema(Schema):
+    """Response for HandoverPaymentInitializeSchema -- the Paystack checkout
+    the buyer is sent to at the door."""
+
+    payment_id = fields.Str(required=True)
+    order_id = fields.Str(required=True)
+    authorization_url = fields.Str(allow_none=True)
+    reference = fields.Str(allow_none=True)
+    access_code = fields.Str(allow_none=True)
+    amount = fields.Float(required=True)
+
+
 class PaymentCallbackSchema(Schema):
     """Payment callback schema"""
 

@@ -25,6 +25,7 @@ from app.libs.errors import (
 )
 
 # app imports
+from .mode import handover_mode
 from .models import Payment, Transaction, PaymentStatus, PaymentMethod
 from app.orders.models import Order, OrderStatus, OrderItem
 from app.orders.fees import build_fee_breakdown
@@ -577,19 +578,23 @@ class PaymentService:
         from app.users.models import Buyer, RefundPreference
 
         user_id = None
-        try:
-            with read_scope() as session:
-                row = (
-                    session.query(Buyer.user_id, Buyer.refund_preference)
-                    .join(Order, Order.buyer_id == Buyer.id)
-                    .filter(Order.id == order_id)
-                    .first()
-                )
-            if row and row[1] == RefundPreference.WALLET.value:
-                user_id = row[0]
-        except Exception:
-            # Unreadable preference means the default, which is the card.
-            logger.exception("Could not read refund preference for %s", order_id)
+        # In handover mode a wallet credit would mean Markt holding the buyer's
+        # money, so refunds always go back to the source card regardless of the
+        # stored preference. In escrow mode the buyer's preference still wins.
+        if not handover_mode():
+            try:
+                with read_scope() as session:
+                    row = (
+                        session.query(Buyer.user_id, Buyer.refund_preference)
+                        .join(Order, Order.buyer_id == Buyer.id)
+                        .filter(Order.id == order_id)
+                        .first()
+                    )
+                if row and row[1] == RefundPreference.WALLET.value:
+                    user_id = row[0]
+            except Exception:
+                # Unreadable preference means the default, which is the card.
+                logger.exception("Could not read refund preference for %s", order_id)
 
         if user_id:
             try:
@@ -828,6 +833,15 @@ class PaymentService:
         """Create a new payment record"""
         import uuid
 
+        # Charge-at-checkout is the escrow model. Under payment-at-handover the
+        # buyer only ever pays at the door, through initialize_handover_payment,
+        # so this entry point is closed to avoid taking money before delivery.
+        if handover_mode():
+            raise ValidationError(
+                "This deployment takes payment at handover; charging at "
+                "checkout is disabled."
+            )
+
         with session_scope() as session:
             # Check idempotency if key provided
             if idempotency_key:
@@ -933,6 +947,15 @@ class PaymentService:
         from app.cart.services import CartService
         from app.orders.shipping import normalize_shipping_address
         from app.inventory.services import InventoryService
+
+        # Payment-first checkout charges before the order exists -- the opposite
+        # of payment-at-handover, where the order is placed unpaid and paid at
+        # the door. Closed in handover mode.
+        if handover_mode():
+            raise ValidationError(
+                "This deployment takes payment at handover; charging at "
+                "checkout is disabled."
+            )
 
         with session_scope() as session:
             if idempotency_key:
@@ -1177,6 +1200,12 @@ class PaymentService:
             is_checkout_payment = (
                 payment.pending_checkout_data is not None and payment.order_id is None
             )
+            # At-handover payments (HPAY_ reference) settle through the split
+            # and must NOT credit a wallet -- route them to the handover
+            # completion path, not the escrow complete_payment.
+            is_handover_payment = bool(
+                transaction_id and transaction_id.startswith("HPAY_")
+            )
 
         try:
             response = requests.get(
@@ -1196,7 +1225,12 @@ class PaymentService:
                     # with the webhook); log it and let the webhook/verify
                     # retry reconcile instead of telling a paid user "failed".
                     try:
-                        if is_checkout_payment:
+                        if is_handover_payment:
+                            PaymentService.complete_handover_payment(
+                                payment_id=payment_id,
+                                gateway_response=data,
+                            )
+                        elif is_checkout_payment:
                             PaymentService.complete_checkout_payment(
                                 payment_id=payment_id,
                                 gateway_response=data,
@@ -1355,6 +1389,370 @@ class PaymentService:
             return None
 
         return {"subaccount_code": seller.paystack_subaccount_code}
+
+    # ==================== PAYMENT-AT-HANDOVER + DYNAMIC SPLIT ====================
+    #
+    # The model Paystack approved for Markt's live account (2026-12-11): the
+    # order is placed unpaid, the seller fulfils and a rider delivers, and the
+    # buyer pays at handover through a single charge that Paystack splits to the
+    # seller's and rider's subaccounts, Markt keeping the remainder on the main
+    # account. Markt never holds customer funds. Gated on PAYMENT_MODE=handover
+    # (app.payments.mode); the escrow paths above are untouched.
+
+    @staticmethod
+    def _resolve_handover_rider_subaccount(session, order_id: str) -> Optional[str]:
+        """The Paystack subaccount of the rider currently delivering this order.
+
+        Single-order assignment first (the path that works end-to-end today),
+        then the batched run: the order's DeliveryRunOrder -> its run -> the
+        run's one ACCEPTED rider. Returns None when no rider is assigned yet or
+        the assigned rider has not set up a payout account.
+        """
+        from app.deliveries.models import (
+            AssignmentStatus,
+            DeliveryOrderAssignment,
+            DeliveryRunAssignment,
+            DeliveryRunOrder,
+            DeliveryUser,
+        )
+
+        rider_id = None
+        assignment = (
+            session.query(DeliveryOrderAssignment)
+            .filter_by(order_id=order_id, status=AssignmentStatus.ACCEPTED)
+            .order_by(DeliveryOrderAssignment.assigned_at.desc())
+            .first()
+        )
+        if assignment:
+            rider_id = assignment.delivery_user_id
+        else:
+            run_order = (
+                session.query(DeliveryRunOrder).filter_by(order_id=order_id).first()
+            )
+            if run_order:
+                run_assignment = (
+                    session.query(DeliveryRunAssignment)
+                    .filter_by(
+                        delivery_run_id=run_order.delivery_run_id,
+                        status=AssignmentStatus.ACCEPTED,
+                    )
+                    .first()
+                )
+                if run_assignment:
+                    rider_id = run_assignment.delivery_user_id
+
+        if not rider_id:
+            return None
+        rider = session.query(DeliveryUser).get(rider_id)
+        return rider.paystack_subaccount_code if rider else None
+
+    @staticmethod
+    def order_has_completed_payment(order_id: str) -> bool:
+        """True when a COMPLETED payment exists for the order.
+
+        The release gate for payment-at-handover: goods are handed over only
+        once the charge is confirmed. Read-only.
+        """
+        with read_scope() as session:
+            return (
+                session.query(Payment.id)
+                .filter_by(order_id=order_id, status=PaymentStatus.COMPLETED)
+                .first()
+                is not None
+            )
+
+    @staticmethod
+    def _handover_ready(session, order_id: str) -> bool:
+        """True once a rider is at the door with the goods -- the only point
+        the buyer is asked to pay.
+
+        That is the single-order assignment at DELIVERED_PENDING_QR, or the
+        batched run_order at QR_ISSUED: the same states at which the POD code
+        is issued. Paying before this would be paying before the goods are
+        there to hand over.
+        """
+        from app.deliveries.models import (
+            AssignmentStatus,
+            DeliveryOrderAssignment,
+            DeliveryRunOrder,
+            DeliveryRunOrderPodStatus,
+            LogisticalStatus,
+        )
+
+        assignment = (
+            session.query(DeliveryOrderAssignment)
+            .filter_by(order_id=order_id, status=AssignmentStatus.ACCEPTED)
+            .order_by(DeliveryOrderAssignment.assigned_at.desc())
+            .first()
+        )
+        if assignment and assignment.logistical_status == (
+            LogisticalStatus.DELIVERED_PENDING_QR
+        ):
+            return True
+
+        run_order = (
+            session.query(DeliveryRunOrder).filter_by(order_id=order_id).first()
+        )
+        if run_order and run_order.pod_status == DeliveryRunOrderPodStatus.QR_ISSUED:
+            return True
+
+        return False
+
+    @staticmethod
+    def _build_handover_split(session, order):
+        """Build the Paystack inline split and the share breakdown for an order.
+
+        Requires a single seller with a subaccount (multi-seller orders are
+        blocked at checkout) and, when a rider is assigned, that rider's
+        subaccount. Raises ValidationError when the seller is not payable --
+        without the seller's subaccount there is nothing to split to and Markt
+        must not take the whole charge.
+        """
+        from main.config import settings
+        from app.payments.split import compute_handover_shares, build_paystack_split
+
+        seller_split = PaymentService._resolve_subaccount_split(order)
+        if not seller_split:
+            raise ValidationError(
+                "This order has no single seller payout account configured; "
+                "a handover split cannot be built."
+            )
+        seller_subaccount = seller_split["subaccount_code"]
+        rider_subaccount = PaymentService._resolve_handover_rider_subaccount(
+            session, order.id
+        )
+
+        shares = compute_handover_shares(
+            subtotal=order.subtotal,
+            shipping_fee=order.shipping_fee,
+            service_fee=order.service_fee,
+            total=order.total,
+            commission_rate=Decimal(str(settings.PLATFORM_COMMISSION_RATE)),
+        )
+
+        if shares.rider > 0 and not rider_subaccount:
+            # The rider has earned a share but has no subaccount to receive it.
+            # Folding it into Markt's remainder would mean Markt holding the
+            # rider's money -- exactly what this model exists to avoid -- so
+            # refuse rather than silently misroute. Assignment-time setup
+            # (rider payout account required before accepting) is the real
+            # guard; this is the backstop.
+            raise ValidationError(
+                "The assigned rider has no Paystack payout account; "
+                "delivery earnings cannot be split to them."
+            )
+
+        split = build_paystack_split(
+            seller_subaccount=seller_subaccount,
+            seller_share=shares.seller,
+            rider_subaccount=rider_subaccount,
+            rider_share=shares.rider,
+        )
+        return split, shares
+
+    @staticmethod
+    def initialize_handover_payment(
+        order_id: str, platform: str = "web"
+    ) -> Payment:
+        """Start the at-handover charge for an order whose goods are ready to
+        hand over, splitting it to the seller and rider subaccounts.
+
+        Reuses any still-PENDING handover payment for the order (a buyer who
+        taps pay twice gets one payment, re-initialized), and refuses when the
+        order is already paid.
+        """
+        import uuid
+
+        from main.config import settings
+
+        with session_scope() as session:
+            order = (
+                session.query(Order)
+                .options(joinedload(Order.buyer).joinedload(Buyer.user))
+                .get(order_id)
+            )
+            if not order:
+                raise NotFoundError("Order not found")
+            if not order.buyer or not order.buyer.user:
+                raise ValidationError("Order has no buyer to charge")
+
+            if not PaymentService._handover_ready(session, order_id):
+                raise ValidationError(
+                    "This order is not ready for handover payment yet -- the "
+                    "rider must be at the door with the goods before you pay."
+                )
+
+            existing = (
+                session.query(Payment)
+                .filter_by(order_id=order_id)
+                .order_by(Payment.created_at.desc())
+                .all()
+            )
+            if any(p.status == PaymentStatus.COMPLETED for p in existing):
+                raise ConflictError("This order has already been paid")
+
+            payment = next(
+                (p for p in existing if p.status == PaymentStatus.PENDING), None
+            )
+            if payment is None:
+                payment = Payment(
+                    order_id=order_id,
+                    amount=PaymentService._resolve_order_payment_amount(order, None),
+                    currency=settings.PAYMENT_CURRENCY,
+                    method=PaymentMethod.CARD,
+                    status=PaymentStatus.PENDING,
+                    gateway_response={},
+                    idempotency_key=f"handover:{order_id}:{uuid.uuid4()}",
+                )
+                session.add(payment)
+                session.flush()
+
+            split, shares = PaymentService._build_handover_split(session, order)
+            buyer_email = order.buyer.user.email
+
+            PaymentService._initialize_handover_transaction(
+                payment, buyer_email, split, platform=platform
+            )
+            PaymentService._cache_payment(payment)
+            return payment
+
+    @staticmethod
+    def _initialize_handover_transaction(
+        payment: Payment, buyer_email: str, split: Dict[str, Any], platform: str = "web"
+    ):
+        """Initialize a Paystack transaction carrying the dynamic split.
+
+        Reference is HPAY_<payment_id> and metadata type is "handover" so the
+        webhook routes it to complete_handover_payment rather than the escrow
+        completion paths.
+        """
+        from main.config import settings
+
+        base_url = settings.API_BASE_URL
+        if not base_url:
+            try:
+                from flask import request
+
+                if request:
+                    base_url = f"{request.scheme}://{request.host}"
+            except Exception:
+                base_url = "http://localhost:8000"
+
+        reference = f"HPAY_{payment.id}"
+        callback_url = (
+            f"{base_url}/api/v1/payments/callback/{payment.id}?platform={platform}"
+        )
+        payload = {
+            "amount": to_subunit(payment.amount),
+            "email": buyer_email,
+            "currency": payment.currency,
+            "reference": reference,
+            "callback_url": callback_url,
+            "split": split,
+            "metadata": {
+                "payment_id": payment.id,
+                "order_id": payment.order_id,
+                "type": "handover",
+            },
+        }
+
+        try:
+            response = requests.post(
+                f"{PaymentService.PAYSTACK_BASE_URL}/transaction/initialize",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {PaymentService.PAYSTACK_SECRET_KEY}"
+                },
+                timeout=20,
+            )
+        except Exception as e:
+            logger.error(f"Paystack handover initialization failed: {e!r}")
+            raise APIError("Payment initialization failed", 500)
+
+        if response.status_code == 200:
+            data = response.json()
+            payment.gateway_response = data
+            payment.transaction_id = data["data"]["reference"]
+        else:
+            logger.error(
+                "Paystack rejected the handover for payment %s (HTTP %s): %s",
+                payment.id,
+                response.status_code,
+                response.text[:500],
+            )
+            raise APIError("Failed to initialize payment", 500)
+
+    @staticmethod
+    def complete_handover_payment(
+        *,
+        payment_id: Optional[str] = None,
+        reference: Optional[str] = None,
+        gateway_response: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Completion path for an at-handover payment.
+
+        Marks the payment COMPLETED, records that Paystack has already split the
+        funds (order.paystack_split_used = True, which permanently disables
+        wallet settlement for the order), advances the order lifecycle, and
+        notifies. Crucially does NOT credit any wallet: the seller and rider
+        were paid directly in the split. Idempotent and row-locked, like the
+        escrow completion paths.
+        """
+        if not payment_id and not reference:
+            return False
+
+        with session_scope() as session:
+            query = session.query(Payment).with_for_update()
+            if payment_id:
+                payment = query.filter_by(id=payment_id).first()
+            else:
+                payment = query.filter_by(transaction_id=reference).first()
+
+            if not payment:
+                logger.warning(
+                    "complete_handover_payment: payment not found (id=%s, ref=%s)",
+                    payment_id,
+                    reference,
+                )
+                return False
+
+            already_completed = payment.status == PaymentStatus.COMPLETED
+            if not already_completed:
+                payment.transition_to(PaymentStatus.COMPLETED)
+                payment.paid_at = datetime.utcnow()
+                if gateway_response is not None:
+                    payment.gateway_response = gateway_response
+
+            order = payment.order
+            if order:
+                # The split has already settled the seller and rider; mark it
+                # so the wallet settlement worker leaves this order alone.
+                order.paystack_split_used = True
+                if order.status in (
+                    OrderStatus.PENDING,
+                    OrderStatus.PENDING_PAYMENT,
+                    OrderStatus.READY_FOR_DELIVERY,
+                ):
+                    # Payment lands at handover, so the order is already out for
+                    # delivery -- keep it there; POD confirmation marks it
+                    # DELIVERED. A not-yet-dispatched order (defensive) is moved
+                    # to READY_FOR_DELIVERY.
+                    if order.status in (OrderStatus.PENDING, OrderStatus.PENDING_PAYMENT):
+                        order.status = OrderStatus.READY_FOR_DELIVERY
+                    if not order.order_number:
+                        order.order_number = order.generate_order_number()
+
+            session.flush()
+
+            if not already_completed:
+                PaymentService._send_payment_notifications(
+                    payment, PaymentStatus.COMPLETED, notify_seller=False
+                )
+                PaymentService._emit_payment_confirmed(payment)
+
+            PaymentService._invalidate_payment_cache(payment.id)
+
+        return True
 
     @staticmethod
     def _initialize_paystack_transaction(
@@ -1667,6 +2065,16 @@ class PaymentService:
 
             return complete_subscription(reference, data)
 
+        # Payment-at-handover (the split model). A single reference prefix plus
+        # the metadata type, mirroring the checkout detection below -- a
+        # replayed or dashboard-retried event may drop the metadata, but the
+        # HPAY_ reference is set by us and survives.
+        if reference.startswith("HPAY_") or metadata.get("type") == "handover":
+            return PaymentService.complete_handover_payment(
+                reference=reference,
+                gateway_response=data,
+            )
+
         # Which completion path this is was decided purely by metadata Paystack
         # echoes back. When that echo is missing -- a replayed event, a manual
         # retry from the dashboard, a gateway that trims unknown fields -- a
@@ -1803,8 +2211,17 @@ class PaymentService:
         return ""
 
     @staticmethod
-    def _send_payment_notifications(payment: Payment, status: PaymentStatus):
-        """Send payment notifications"""
+    def _send_payment_notifications(
+        payment: Payment, status: PaymentStatus, notify_seller: bool = True
+    ):
+        """Send payment notifications.
+
+        ``notify_seller`` is True for the escrow flow, where payment completion
+        is the first the seller hears of the order. Under payment-at-handover
+        the seller is already notified at order placement (they fulfil before
+        the buyer pays), so the handover completion passes False to avoid
+        telling them to pack an order they packed and handed over.
+        """
         try:
             order = payment.order
             buyer = order.buyer.user
@@ -1846,7 +2263,7 @@ class PaymentService:
                 # "you made a sale" email was the buyer's receipt -- addressed
                 # to them, ending "keep this email as your receipt", and
                 # saying nothing about what to pack or that a rider is coming.
-                if order.items:
+                if order.items and notify_seller:
                     seller_id = order.items[0].product.seller.user_id
                     NotificationService.create_notification(
                         user_id=seller_id,

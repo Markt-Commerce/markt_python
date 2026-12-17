@@ -19,6 +19,9 @@ from .schemas import (
     PaymentProcessSchema,
     CheckoutPaymentInitializeSchema,
     CheckoutPaymentResponseSchema,
+    HandoverPaymentInitializeSchema,
+    HandoverPaymentResponseSchema,
+    PaymentConfigSchema,
 )
 
 bp = Blueprint(
@@ -230,6 +233,66 @@ class CheckoutPaymentInitialize(MethodView):
             )
         except APIError as e:
             abort(e.status_code, message=e.message)
+
+
+@bp.route("/config")
+class PaymentConfig(MethodView):
+    @bp.response(200, PaymentConfigSchema)
+    def get(self):
+        """Public payment configuration. Frontends read this to decide whether
+        to charge at checkout (escrow) or place the order and pay at handover.
+        No authentication: it reveals only the mode, currency and the Paystack
+        *public* key."""
+        from app.payments.mode import public_payment_config
+
+        return public_payment_config()
+
+
+@bp.route("/handover/<order_id>/initialize")
+class HandoverPaymentInitialize(MethodView):
+    @login_required
+    @buyer_required
+    @bp.arguments(HandoverPaymentInitializeSchema)
+    @bp.response(200, HandoverPaymentResponseSchema)
+    def post(self, body, order_id):
+        """Start the at-handover charge for an order (payment-at-handover +
+        dynamic-split model). Valid only once the rider is at the door with the
+        goods; the single charge is split to the seller and rider subaccounts
+        and Markt keeps the remainder. Only available under PAYMENT_MODE=handover.
+        """
+        from app.payments.mode import handover_mode
+        from app.orders.models import Order
+        from app.libs.session import read_scope
+
+        if not handover_mode():
+            abort(409, message="Payment-at-handover is not enabled on this deployment")
+
+        # Ownership: the order must belong to the signed-in buyer.
+        with read_scope() as session:
+            order = session.query(Order).get(order_id)
+            if not order:
+                abort(404, message="Order not found")
+            if order.buyer_id != current_user.buyer_account.id:
+                abort(403, message="You can only pay for your own order")
+
+        try:
+            payment = PaymentService.initialize_handover_payment(
+                order_id, platform=body.get("platform", "web")
+            )
+        except APIError as e:
+            abort(e.status_code, message=e.message)
+
+        gateway_data = (payment.gateway_response or {}).get("data", {})
+        if not gateway_data:
+            abort(500, message="Failed to initialize payment: no gateway response")
+        return {
+            "payment_id": payment.id,
+            "order_id": order_id,
+            "authorization_url": gateway_data.get("authorization_url"),
+            "reference": gateway_data.get("reference"),
+            "access_code": gateway_data.get("access_code"),
+            "amount": payment.amount,
+        }
 
 
 @bp.route("/callback/<payment_id>")

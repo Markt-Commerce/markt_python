@@ -45,6 +45,12 @@ PAYSTACK_SECRET_KEY=sk_test_your_secret_key_here
 PAYSTACK_PUBLIC_KEY=pk_test_your_public_key_here
 PAYMENT_CURRENCY=NGN
 PAYMENT_GATEWAY=paystack
+# escrow (default) = charge at checkout, hold funds, settle sellers from the
+# wallet after delivery. handover = the model Paystack approved for the live
+# account: order placed unpaid, buyer pays at handover, the single charge is
+# split to the seller and rider subaccounts and Markt holds no customer funds.
+# Run "handover" on the test server (test keys) before flipping the live server.
+PAYMENT_MODE=escrow
 
 # Store-review demo rider: this phone number always gets this six-digit code
 # and nothing is sent. Leave both empty to have no demo account.
