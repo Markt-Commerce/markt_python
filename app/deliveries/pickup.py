@@ -30,7 +30,6 @@ introducing a second, differently-authenticated pattern.
 """
 
 import logging
-import uuid
 from datetime import datetime
 from typing import Dict, List
 
@@ -39,6 +38,7 @@ from app.delivery_pricing.order_delivery import (
     advance_buyer_delivery,
 )
 from app.deliveries.services import DeliveryService
+from app.deliveries.pod_code import check_delivery_code, new_delivery_code
 from app.libs.errors import ConflictError, NotFoundError, ValidationError
 from app.libs.session import session_scope
 from app.orders.events import ActorType, OrderEventService, OrderEventType
@@ -200,7 +200,7 @@ class DeliveryRunPickupService:
                 for run_order in run_orders:
                     if run_order.pod_status == DeliveryRunOrderPodStatus.PENDING:
                         run_order.pod_status = DeliveryRunOrderPodStatus.QR_ISSUED
-                        run_order.qr_code = str(uuid.uuid4())
+                        run_order.qr_code = new_delivery_code()
                         issued_for_orders.append(run_order.order_id)
                     # The buyers' own trackers. A batched order is still
                     # one buyer watching one parcel, and theirs sat at
@@ -274,8 +274,7 @@ class DeliveryRunPodService:
             )
             if not run_order:
                 raise NotFoundError("Order not attached to this run")
-            if not run_order.qr_code or run_order.qr_code != qr_code:
-                raise ValidationError("Invalid QR code")
+            check_delivery_code(order_id, run_order.qr_code, qr_code)
             if run_order.pod_status != DeliveryRunOrderPodStatus.QR_ISSUED:
                 raise ValidationError(
                     "Order is not ready for proof-of-delivery confirmation"

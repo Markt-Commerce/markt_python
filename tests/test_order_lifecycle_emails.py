@@ -162,8 +162,10 @@ class TestStatusEmail:
                 {"order_number": "MK-1", "status": "ready_for_delivery"}
             )
         )
-        # Not "is now Ready For Delivery".
-        assert "Your order is packed" in body
+        # Not "is now Ready For Delivery" -- and not "packed" either: this
+        # status is set at payment, before the seller has started.
+        assert "Payment received" in body
+        assert "packed" not in body.lower()
         assert "Ready For Delivery" not in body
 
     def test_a_cancelled_order_gets_no_progress_tracker(self, svc):

@@ -17,6 +17,7 @@ from sqlalchemy.orm import joinedload
 
 # project imports
 from external.redis import redis_client
+from app.deliveries.pod_code import check_delivery_code, new_delivery_code
 from app.libs.session import session_scope
 from app.libs.pagination import Paginator
 from app.libs.errors import (
@@ -933,7 +934,7 @@ class DeliveryService:
             else:
                 mine.status = AssignmentStatus.ACCEPTED
 
-            mine.escrow_qr_code = mine.escrow_qr_code or str(uuid.uuid4())
+            mine.escrow_qr_code = mine.escrow_qr_code or new_delivery_code()
             mine.expires_at = None
             session.flush()
 
@@ -1805,11 +1806,13 @@ class DeliveryService:
                 )
                 raise NotFoundError("Accepted assignment not found")
 
-            if not assignment.escrow_qr_code or assignment.escrow_qr_code != qr_code:
+            try:
+                check_delivery_code(order_id, assignment.escrow_qr_code, qr_code)
+            except ValidationError:
                 logger.warning(
                     f"Invalid QR code provided for order {order_id} by user {user_id}"
                 )
-                raise ValidationError("Invalid QR code")
+                raise
 
             order = session.query(Order).filter_by(id=order_id).first()
             if not order:
