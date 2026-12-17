@@ -83,7 +83,11 @@ def compute_handover_shares(
     # the seller's cut -- the three shares cannot sum past what was charged.
     rider_earning = earning_for_drop(shipping_fee, stops=1) or ZERO
     remaining_after_seller = to_money(total - seller) or ZERO
-    rider = rider_earning if rider_earning <= remaining_after_seller else remaining_after_seller
+    rider = (
+        rider_earning
+        if rider_earning <= remaining_after_seller
+        else remaining_after_seller
+    )
     if rider < ZERO:
         rider = ZERO
 

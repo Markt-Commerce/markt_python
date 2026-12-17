@@ -1490,9 +1490,7 @@ class PaymentService:
         ):
             return True
 
-        run_order = (
-            session.query(DeliveryRunOrder).filter_by(order_id=order_id).first()
-        )
+        run_order = session.query(DeliveryRunOrder).filter_by(order_id=order_id).first()
         if run_order and run_order.pod_status == DeliveryRunOrderPodStatus.QR_ISSUED:
             return True
 
@@ -1551,9 +1549,7 @@ class PaymentService:
         return split, shares
 
     @staticmethod
-    def initialize_handover_payment(
-        order_id: str, platform: str = "web"
-    ) -> Payment:
+    def initialize_handover_payment(order_id: str, platform: str = "web") -> Payment:
         """Start the at-handover charge for an order whose goods are ready to
         hand over, splitting it to the seller and rider subaccounts.
 
@@ -1737,7 +1733,10 @@ class PaymentService:
                     # delivery -- keep it there; POD confirmation marks it
                     # DELIVERED. A not-yet-dispatched order (defensive) is moved
                     # to READY_FOR_DELIVERY.
-                    if order.status in (OrderStatus.PENDING, OrderStatus.PENDING_PAYMENT):
+                    if order.status in (
+                        OrderStatus.PENDING,
+                        OrderStatus.PENDING_PAYMENT,
+                    ):
                         order.status = OrderStatus.READY_FOR_DELIVERY
                     if not order.order_number:
                         order.order_number = order.generate_order_number()

@@ -751,9 +751,7 @@ class WalletService:
         # payment-at-handover model forbids. Existing balances can still be
         # withdrawn or spent down, but no new funds are taken in.
         if handover_mode():
-            raise ValidationError(
-                "Wallet top-ups are disabled on this deployment."
-            )
+            raise ValidationError("Wallet top-ups are disabled on this deployment.")
 
         amount = to_money(amount)
         if amount is None or amount < 100:

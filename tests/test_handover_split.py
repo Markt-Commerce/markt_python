@@ -45,8 +45,10 @@ def test_shares_sum_to_total_and_split_three_ways():
     # Markt keeps commission + service fee + delivery margin
     assert shares.markt == Decimal("225.00")
     # and the three always reconstruct the charged total
-    assert shares.seller + shares.rider + shares.markt == shares.total == Decimal(
-        "1525.00"
+    assert (
+        shares.seller + shares.rider + shares.markt
+        == shares.total
+        == Decimal("1525.00")
     )
 
 
@@ -84,8 +86,8 @@ def test_shares_never_exceed_total_even_when_fees_are_large():
         total=100,  # charged less than the parts imply
         commission_rate=Decimal("0.10"),
     )
-    assert shares.seller + shares.rider + shares.markt == shares.total == Decimal(
-        "100.00"
+    assert (
+        shares.seller + shares.rider + shares.markt == shares.total == Decimal("100.00")
     )
     assert shares.markt >= Decimal("0.00")
 
@@ -285,7 +287,12 @@ def test_build_handover_split_requires_seller_subaccount(monkeypatch):
         PaymentService, "_resolve_subaccount_split", staticmethod(lambda order: None)
     )
     order = SimpleNamespace(
-        id="ORD_1", items=[], subtotal=1000, shipping_fee=500, service_fee=25, total=1525
+        id="ORD_1",
+        items=[],
+        subtotal=1000,
+        shipping_fee=500,
+        service_fee=25,
+        total=1525,
     )
     with pytest.raises(ValidationError):
         PaymentService._build_handover_split(MagicMock(), order)
@@ -303,7 +310,12 @@ def test_build_handover_split_requires_rider_subaccount_when_rider_earns(monkeyp
         staticmethod(lambda session, order_id: None),
     )
     order = SimpleNamespace(
-        id="ORD_1", items=[], subtotal=1000, shipping_fee=500, service_fee=25, total=1525
+        id="ORD_1",
+        items=[],
+        subtotal=1000,
+        shipping_fee=500,
+        service_fee=25,
+        total=1525,
     )
     with pytest.raises(ValidationError):
         PaymentService._build_handover_split(MagicMock(), order)
@@ -321,7 +333,12 @@ def test_build_handover_split_assembles_both_subaccounts(monkeypatch):
         staticmethod(lambda session, order_id: "ACCT_rider"),
     )
     order = SimpleNamespace(
-        id="ORD_1", items=[], subtotal=1000, shipping_fee=500, service_fee=25, total=1525
+        id="ORD_1",
+        items=[],
+        subtotal=1000,
+        shipping_fee=500,
+        service_fee=25,
+        total=1525,
     )
     split, shares = PaymentService._build_handover_split(MagicMock(), order)
     codes = {s["subaccount"] for s in split["subaccounts"]}
@@ -477,9 +494,7 @@ def test_payment_config_reports_escrow_by_default(monkeypatch):
 def test_order_is_paid_reflects_completed_payment():
     from app.orders.models import Order
 
-    unpaid = SimpleNamespace(
-        payments=[SimpleNamespace(status=PaymentStatus.PENDING)]
-    )
+    unpaid = SimpleNamespace(payments=[SimpleNamespace(status=PaymentStatus.PENDING)])
     paid = SimpleNamespace(
         payments=[
             SimpleNamespace(status=PaymentStatus.PENDING),
