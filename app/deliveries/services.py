@@ -429,7 +429,7 @@ class DeliveryService:
                     logger.warning(f"No delivery partner found for user ID {user_id}")
                     raise NotFoundError("Delivery partner not found")
 
-                return {
+                data = {
                     "id": delivery_user.id,
                     "name": delivery_user.name,
                     "status": delivery_user.status.value,
@@ -442,11 +442,19 @@ class DeliveryService:
                     "email": delivery_user.email,
                     "phone_number": delivery_user.phone_number,
                     "profile_picture": delivery_user.profile_picture,
-                    # Payment-at-handover: a rider is paid their split share
-                    # through a Paystack subaccount, and cannot accept jobs
-                    # until one exists. The app reads this to prompt setup.
-                    "has_payout_account": bool(delivery_user.paystack_subaccount_code),
                 }
+                # Payment-at-handover only: a rider is paid their split share
+                # through a Paystack subaccount and cannot accept jobs until one
+                # exists, so the app needs to know whether to prompt setup.
+                # Omitted under escrow, where it is meaningless -- the app then
+                # hides the payout screen entirely.
+                from app.payments.mode import handover_mode
+
+                if handover_mode():
+                    data["has_payout_account"] = bool(
+                        delivery_user.paystack_subaccount_code
+                    )
+                return data
         except Exception as e:
             logger.error(f"Error fetching current delivery partner: {str(e)}")
             raise NotFoundError("Failed to fetch delivery partner")
