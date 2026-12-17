@@ -442,6 +442,10 @@ class DeliveryService:
                     "email": delivery_user.email,
                     "phone_number": delivery_user.phone_number,
                     "profile_picture": delivery_user.profile_picture,
+                    # Payment-at-handover: a rider is paid their split share
+                    # through a Paystack subaccount, and cannot accept jobs
+                    # until one exists. The app reads this to prompt setup.
+                    "has_payout_account": bool(delivery_user.paystack_subaccount_code),
                 }
         except Exception as e:
             logger.error(f"Error fetching current delivery partner: {str(e)}")

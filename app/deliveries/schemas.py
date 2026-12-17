@@ -88,6 +88,10 @@ class DeliveryDataResponseSchema(Schema):
     vehicle_type = fields.String(allow_none=True)
     rating = fields.Float(allow_none=True)
     profile_picture = fields.String(allow_none=True)
+    # Payment-at-handover: whether the rider has a Paystack payout subaccount.
+    # Absent on escrow deployments/older servers, so the app treats missing as
+    # "unknown" rather than "not set up".
+    has_payout_account = fields.Bool(dump_only=True)
 
 
 class DeliveryStatusUpdateSchema(Schema):
