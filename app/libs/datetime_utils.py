@@ -37,6 +37,19 @@ def ensure_timezone_aware(
     return dt.replace(tzinfo=default_tz)
 
 
+def iso_utc(dt: Optional[datetime]) -> Optional[str]:
+    """
+    ISO 8601 string that says it is UTC, for API responses.
+
+    Columns are stored naive (``datetime.utcnow``), and a bare
+    ``isoformat()`` drops the zone, so clients read the time as their
+    own local time -- an hour out in Lagos. Naive values are taken as UTC.
+    """
+    if dt is None:
+        return None
+    return ensure_timezone_aware(dt).isoformat()
+
+
 def utcnow_aware() -> datetime:
     """
     Get current UTC time as timezone-aware datetime
