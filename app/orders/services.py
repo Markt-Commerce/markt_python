@@ -177,6 +177,90 @@ class OrderService:
             raise APIError("Failed to create order", 500)
 
     @staticmethod
+    def begin_unpaid_fulfilment(order_id: str) -> bool:
+        """Start fulfilling an order that has NOT been paid yet.
+
+        Under PAYMENT_MODE=handover the buyer pays at the door, so everything
+        the escrow flow does on payment completion -- reduce stock, open the
+        seller-acceptance windows, and dispatch the delivery -- has to happen
+        at order placement instead, because the seller fulfils and a rider
+        delivers *before* any money moves. The money-specific side effects
+        (the gateway receipt, the wallet) do not belong here; they run at
+        handover (PaymentService.complete_handover_payment).
+
+        Idempotent: it only acts on a freshly placed order and returns False
+        if the order is already being fulfilled, so a retry or a double submit
+        cannot reduce stock or open windows twice.
+
+        Mirrors PaymentService.complete_payment's non-payment side effects and
+        reuses its helpers so the two cannot drift.
+        """
+        from app.payments.services import PaymentService
+        from app.delivery_pricing.dispatch import mark_paid
+
+        item_specs = []
+        order_id_for_dispatch = None
+        needs_dispatch = False
+
+        with session_scope() as session:
+            order = session.query(Order).with_for_update().get(order_id)
+            if not order:
+                logger.warning("begin_unpaid_fulfilment: order %s not found", order_id)
+                return False
+
+            # Only a freshly placed order. Anything past PENDING_PAYMENT has
+            # already begun (or finished) fulfilment -- re-running would reduce
+            # stock and open seller windows a second time.
+            if order.status not in (
+                OrderStatus.PENDING_PAYMENT,
+                OrderStatus.PENDING,
+            ):
+                return False
+
+            order.status = OrderStatus.READY_FOR_DELIVERY
+            if not order.order_number:
+                order.order_number = order.generate_order_number()
+
+            for item in order.items:
+                if item.status == OrderItem.Status.PENDING:
+                    item.status = OrderItem.Status.PROCESSING
+
+            ProductService.reduce_inventory_for_order(order.items)
+
+            # Placement is the commitment in this model (the seller packs and a
+            # rider carries it before payment), so the basket is emptied and the
+            # chat offer spent here rather than at payment -- the same two acts
+            # the escrow flow performs in complete_payment, just at the moment
+            # the order becomes firm.
+            PaymentService._clear_purchased_items_from_cart(session, order)
+            PaymentService._spend_chat_discount(session, order)
+
+            session.flush()
+
+            # "Cleared to dispatch." In handover mode the delivery's PAID state
+            # means the order is firm and may be carried, not that money has
+            # arrived -- the money arrives at the door. Reuses mark_paid so the
+            # QUOTED->PAID transition and its idempotency stay in one place.
+            delivery = mark_paid(session, order_id) if order_id else None
+            needs_dispatch = delivery is not None
+            order_id_for_dispatch = order_id
+
+            item_specs = [
+                (item.id, item.seller_id, item.quantity, item.product_id)
+                for item in order.items
+                if item.seller_id
+            ]
+
+        # Outside the transaction: these call another company over the network
+        # (dispatch) or open independent per-item windows, exactly as the
+        # escrow completion does.
+        if needs_dispatch:
+            PaymentService._dispatch_delivery(order_id_for_dispatch)
+
+        PaymentService._open_seller_windows(item_specs)
+        return True
+
+    @staticmethod
     def create_order_from_checkout_snapshot(
         session, snapshot: Dict[str, Any], buyer_id: int
     ) -> Order:

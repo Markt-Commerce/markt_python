@@ -280,6 +280,19 @@ class DeliveryRunPodService:
                     "Order is not ready for proof-of-delivery confirmation"
                 )
 
+            # Payment-at-handover: do not release goods until payment is
+            # confirmed (escrow pays before delivery, so the gate is skipped).
+            from app.payments.mode import handover_mode
+            from app.payments.services import PaymentService
+
+            if handover_mode() and not PaymentService.order_has_completed_payment(
+                order_id
+            ):
+                raise ValidationError(
+                    "Payment has not been confirmed for this order yet. "
+                    "The buyer must complete payment before handover."
+                )
+
             order = session.query(Order).get(order_id)
             if not order:
                 raise NotFoundError("Order not found")

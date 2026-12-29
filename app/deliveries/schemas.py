@@ -12,6 +12,22 @@ class UtcDateTime(fields.DateTime):
         return super()._serialize(value, attr, obj, **kwargs)
 
 
+class RiderPayoutAccountSchema(Schema):
+    """Bank details a rider submits to receive their share of the at-handover
+    split (payment-at-handover model)."""
+
+    bank_code = fields.Str(required=True)
+    account_number = fields.Str(required=True)
+    account_name = fields.Str(required=True)
+
+
+class RiderPayoutAccountResponseSchema(Schema):
+    rider_id = fields.Str()
+    subaccount_code = fields.Str()
+    account_name = fields.Str()
+    account_number_masked = fields.Str()
+
+
 class DeliveryLoginRequestSchema(Schema):
     phone_number = fields.String(
         required=True, validate=validate.Regexp(r"^\+?\d{10,15}$")

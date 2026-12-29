@@ -72,6 +72,26 @@ class Config:
         self.PAYMENT_CURRENCY = config("PAYMENT_CURRENCY", default="NGN")
         self.PAYMENT_GATEWAY = config("PAYMENT_GATEWAY", default="paystack")
 
+        # Which payment architecture is live (Paystack compliance migration).
+        #
+        #   "escrow"   -- the original hold-and-release model: charge the buyer
+        #                 in full at checkout, hold the money in Markt's own
+        #                 balance, settle sellers/riders from the wallet ledger
+        #                 after delivery.
+        #   "handover" -- the model Paystack approved for Markt's LIVE account
+        #                 (2026-12-11): the order is placed unpaid, the seller
+        #                 fulfils and a rider delivers, and the buyer pays at
+        #                 handover through a single Paystack charge that is
+        #                 dynamically split to the seller's and rider's
+        #                 subaccounts with Markt keeping the remainder. Markt
+        #                 never holds customer funds; goods are released only
+        #                 after the charge.success webhook confirms payment.
+        #
+        # Defaults to "escrow" so nothing changes until a deployment opts in.
+        # The test server runs "handover" against Paystack TEST keys to validate
+        # the whole flow before the live server is flipped over.
+        self.PAYMENT_MODE = config("PAYMENT_MODE", default="escrow").strip().lower()
+
         # The rider account App Store and Play reviewers sign in with. They
         # cannot receive a code, so this phone number always gets the fixed
         # code below and nothing is sent. Both empty means there is no demo
