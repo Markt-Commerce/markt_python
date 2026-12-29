@@ -135,4 +135,81 @@ CELERYBEAT_SCHEDULE = {
         "schedule": crontab(minute="*/10"),  # 10.3
         "options": {"queue": "default"},
     },
+    # Server-driven re-engagement / reminders. All no-op unless
+    # REENGAGEMENT_ENABLED is set (kill switch). Times are UTC; the market is
+    # WAT (UTC+1), so these land mid-morning / evening locally. See
+    # docs/REENGAGEMENT_NOTIFICATIONS_SPEC.md.
+    "reengage-inactive-users": {
+        "task": "app.notifications.reengagement.sweep_inactive_users",
+        "schedule": crontab(hour="8", minute="0"),  # ~09:00 WAT, once daily
+        "options": {"queue": "notifications"},
+    },
+    "reengage-abandoned-carts": {
+        "task": "app.notifications.reengagement.sweep_abandoned_carts",
+        "schedule": crontab(minute="*/20"),
+        "options": {"queue": "notifications"},
+    },
+    "reengage-streak-at-risk": {
+        "task": "app.notifications.reengagement.sweep_streak_at_risk",
+        "schedule": crontab(hour="19", minute="0"),  # ~20:00 WAT, before midnight reset
+        "options": {"queue": "notifications"},
+    },
+    "reengage-saved-item-sales": {
+        "task": "app.notifications.reengagement.sweep_saved_item_sales",
+        "schedule": crontab(hour="10", minute="0"),  # ~11:00 WAT, once daily
+        "options": {"queue": "notifications"},
+    },
+    "reengage-fulfilment-reminders": {
+        "task": "app.notifications.reengagement.sweep_fulfilment_reminders",
+        "schedule": crontab(minute="*"),  # every minute -- 90s response horizon
+        "options": {"queue": "notifications"},
+    },
+    "reengage-seller-weekly-digest": {
+        "task": "app.notifications.reengagement.sweep_seller_weekly_digest",
+        "schedule": crontab(day_of_week="1", hour="8", minute="0"),  # Mon ~09:00 WAT
+        "options": {"queue": "notifications"},
+    },
+    # Second wave.
+    "reengage-saved-item-stock": {
+        "task": "app.notifications.reengagement.sweep_saved_item_stock",
+        "schedule": crontab(hour="10", minute="30"),  # daily
+        "options": {"queue": "notifications"},
+    },
+    "reengage-expiring-requests": {
+        "task": "app.notifications.reengagement.sweep_expiring_requests",
+        "schedule": crontab(minute="0", hour="*/2"),  # every 2h -- 24h horizon
+        "options": {"queue": "notifications"},
+    },
+    "reengage-offers-waiting": {
+        "task": "app.notifications.reengagement.sweep_requests_with_waiting_offers",
+        "schedule": crontab(minute="0", hour="*/6"),  # every 6h
+        "options": {"queue": "notifications"},
+    },
+    "reengage-followed-seller-new": {
+        "task": "app.notifications.reengagement.sweep_followed_seller_new",
+        "schedule": crontab(hour="9", minute="30"),  # daily, 24h product window
+        "options": {"queue": "notifications"},
+    },
+    "reengage-out-of-stock-listings": {
+        "task": "app.notifications.reengagement.sweep_out_of_stock_listings",
+        "schedule": crontab(hour="7", minute="0"),  # daily, seller morning
+        "options": {"queue": "notifications"},
+    },
+    "reengage-inactive-sellers": {
+        "task": "app.notifications.reengagement.sweep_inactive_sellers",
+        "schedule": crontab(hour="8", minute="30"),  # daily
+        "options": {"queue": "notifications"},
+    },
+    "reengage-tier-almost-there": {
+        "task": "app.notifications.reengagement.sweep_tier_almost_there",
+        "schedule": crontab(hour="18", minute="0"),  # daily evening
+        "options": {"queue": "notifications"},
+    },
+    "reengage-leaderboard-reset": {
+        "task": "app.notifications.reengagement.sweep_leaderboard_reset",
+        "schedule": crontab(
+            day_of_week="0", hour="19", minute="0"
+        ),  # Sun eve, pre-reset
+        "options": {"queue": "notifications"},
+    },
 }

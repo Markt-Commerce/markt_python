@@ -26,6 +26,14 @@ class SocketManager:
 
         redis_client.set(f"user_online:{user_id}", "online", ex=300)  # 5 min TTL
         redis_client.sadd("online_users", user_id)
+        # Also a strong "user is active" signal for re-engagement targeting.
+        # Lazy import + throttled + best-effort, so it can't affect presence.
+        try:
+            from app.users.services import touch_last_active
+
+            touch_last_active(user_id)
+        except Exception:
+            pass
 
     @staticmethod
     def mark_user_offline(user_id: str):

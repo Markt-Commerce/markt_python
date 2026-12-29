@@ -54,6 +54,35 @@ from .constants import (
 
 logger = logging.getLogger(__name__)
 
+# How long to wait between last_active_at writes for a given user. The column
+# feeds day-granularity re-engagement targeting, so a 15-minute throttle is
+# plenty and keeps this off the hot path of every request/connect.
+_LAST_ACTIVE_THROTTLE_SECONDS = 15 * 60
+
+
+def touch_last_active(user_id: str) -> None:
+    """Record meaningful user activity for re-engagement targeting.
+
+    Throttled via a short-lived Redis key so repeated calls (every bootstrap,
+    every socket connect) don't write on every hit. Best-effort: a failure here
+    must never affect the request that triggered it.
+    See docs/REENGAGEMENT_NOTIFICATIONS_SPEC.md.
+    """
+    if not user_id:
+        return
+    try:
+        key = f"last_active_touch:{user_id}"
+        # set(..., nx=True) returns True only when the key was absent, i.e. the
+        # throttle window has elapsed -- so only then do we write the column.
+        if not redis_client.set(key, "1", nx=True, ex=_LAST_ACTIVE_THROTTLE_SECONDS):
+            return
+        with session_scope() as session:
+            session.query(User).filter(User.id == user_id).update(
+                {"last_active_at": datetime.utcnow()}, synchronize_session=False
+            )
+    except Exception as e:  # pragma: no cover - best-effort
+        logger.debug("touch_last_active failed for %s: %s", user_id, e)
+
 
 def _release_unverified_account(session, user) -> None:
     """Free an address held by an account that never proved it owns it.

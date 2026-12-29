@@ -306,6 +306,11 @@ class UserBootstrap(MethodView):
         The individual endpoints are unchanged.
         """
         from .bootstrap import build_bootstrap
+        from .services import touch_last_active
+
+        # App foreground is the strongest "user is active" signal we have;
+        # record it (throttled) for re-engagement targeting.
+        touch_last_active(current_user.id)
 
         try:
             return build_bootstrap(current_user)

@@ -57,6 +57,11 @@ class User(BaseModel, UserMixin, UniqueIdMixin):
     email_verified = db.Column(db.Boolean, default=False)
     # Last login timestamp for session management
     last_login_at = db.Column(db.DateTime)
+    # Last meaningful activity, for re-engagement targeting (not login):
+    # touched (Redis-throttled) on GET /users/bootstrap and socket connect.
+    # last_login_at alone over-counts "inactive" once sessions are long-lived.
+    # See docs/REENGAGEMENT_NOTIFICATIONS_SPEC.md.
+    last_active_at = db.Column(db.DateTime, index=True)
 
     # --- Admin account controls (app/admin) ---
     # Three separate states, deliberately not folded into is_active: is_active
