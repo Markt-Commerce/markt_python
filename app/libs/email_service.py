@@ -537,17 +537,20 @@ class EmailService:
         </html>
         """
 
-    # The buyer-facing ladder an order climbs. Deliberately four steps and
-    # not the seven OrderStatus values: "ready_for_delivery" and "shipped"
-    # are warehouse words, and a buyer only wants to know whether it is
-    # packed, moving, or here.
-    ORDER_STEPS = ["Confirmed", "Packed", "On the way", "Delivered"]
+    # The buyer-facing ladder an order climbs -- the same four steps the
+    # buyer app shows (markt_mobile utils/buyerOrderStage.ts), so an email
+    # and the app never disagree about where an order is.
+    #
+    # Note the order of the middle two statuses. "ready_for_delivery" is set
+    # at payment, before the seller has done anything; "processing" is the
+    # seller accepting and preparing it. This used to treat them the other
+    # way round and told a buyer whose seller had not started that their
+    # order was packed.
+    ORDER_STEPS = ["Paid", "Preparing", "On the way", "Delivered"]
 
     _STEP_FOR_STATUS = {
-        "pending_payment": 0,
-        "pending": 0,
-        "processing": 0,
-        "ready_for_delivery": 1,
+        "ready_for_delivery": 0,
+        "processing": 1,
         "shipped": 2,
         "delivered": 3,
     }
@@ -556,10 +559,13 @@ class EmailService:
     # person. The old email said "Order #X is now Ready For Delivery", which
     # is the database's words shown to a customer.
     _STATUS_COPY = {
-        "processing": ("Your order is confirmed", "The seller is getting it ready."),
         "ready_for_delivery": (
-            "Your order is packed",
-            "It is waiting for a rider to collect it.",
+            "Payment received",
+            "Your order is with the seller, who will start on it shortly.",
+        ),
+        "processing": (
+            "Your order is being prepared",
+            "The seller is getting it ready for a rider to collect.",
         ),
         "shipped": (
             "Your order is on the way",
@@ -591,9 +597,9 @@ class EmailService:
             L.header("Order confirmed", "We have your order")
             + L.progress(self.ORDER_STEPS, 0)
             + L.note(
-                greeting + "the seller is getting your order ready. "
-                "We will email you when it is packed and again when a rider "
-                "picks it up."
+                greeting + "your order is with the seller. "
+                "We will email you when they start preparing it and again "
+                "when a rider picks it up."
             )
             + L.detail_rows(
                 [
@@ -727,8 +733,8 @@ class EmailService:
                 ]
             )
             + L.note(
-                "Your order is with the seller now. We will email you when it "
-                "is packed and when it is on the way."
+                "Your order is with the seller now. We will email you when "
+                "they start on it and when it is on the way."
             )
             + (L.button("Track this order", order_url) if order_url else "")
         )

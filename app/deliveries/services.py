@@ -17,6 +17,7 @@ from sqlalchemy.orm import joinedload
 
 # project imports
 from external.redis import redis_client
+from app.deliveries.pod_code import check_delivery_code, new_delivery_code
 from app.libs.session import session_scope
 from app.libs.pagination import Paginator
 from app.libs.errors import (
@@ -861,6 +862,20 @@ class DeliveryService:
     @staticmethod
     def accept_order(user_id: str, order_id: str) -> Dict:
         with session_scope() as session:
+            # Payment-at-handover pays the rider their share directly through a
+            # Paystack subaccount at the door. A rider with no payout account
+            # cannot be paid that way and so cannot take the job -- folding
+            # their share into Markt would mean Markt holding it, which the
+            # model forbids. (Escrow pays riders from the wallet, so no gate.)
+            from app.payments.mode import handover_mode
+
+            if handover_mode():
+                rider = session.query(DeliveryUser).get(user_id)
+                if not rider or not rider.paystack_subaccount_code:
+                    raise ValidationError(
+                        "Set up your payout account before accepting deliveries."
+                    )
+
             at = offers.now()
             assignments = (
                 session.query(DeliveryOrderAssignment)
@@ -933,7 +948,7 @@ class DeliveryService:
             else:
                 mine.status = AssignmentStatus.ACCEPTED
 
-            mine.escrow_qr_code = mine.escrow_qr_code or str(uuid.uuid4())
+            mine.escrow_qr_code = mine.escrow_qr_code or new_delivery_code()
             mine.expires_at = None
             session.flush()
 
@@ -1694,6 +1709,23 @@ class DeliveryService:
             if not order.buyer or order.buyer.user_id != user_id:
                 raise ForbiddenError("You can only view your own order's delivery code")
 
+            # Payment-at-handover: the POD code is what the buyer shows the
+            # rider to receive the goods, so it must not exist until the buyer
+            # has paid. Before payment the app shows "Pay now", not a code.
+            # (Escrow orders are paid before delivery, so the gate is skipped.)
+            from app.payments.mode import handover_mode
+            from app.payments.services import PaymentService
+
+            if handover_mode() and not PaymentService.order_has_completed_payment(
+                order_id
+            ):
+                return {
+                    "ready": False,
+                    "awaiting_payment": True,
+                    "code": None,
+                    "delivered": False,
+                }
+
             assignment = (
                 session.query(DeliveryOrderAssignment)
                 .filter_by(order_id=order_id, status=AssignmentStatus.ACCEPTED)
@@ -1805,11 +1837,13 @@ class DeliveryService:
                 )
                 raise NotFoundError("Accepted assignment not found")
 
-            if not assignment.escrow_qr_code or assignment.escrow_qr_code != qr_code:
+            try:
+                check_delivery_code(order_id, assignment.escrow_qr_code, qr_code)
+            except ValidationError:
                 logger.warning(
                     f"Invalid QR code provided for order {order_id} by user {user_id}"
                 )
-                raise ValidationError("Invalid QR code")
+                raise
 
             order = session.query(Order).filter_by(id=order_id).first()
             if not order:
@@ -1825,6 +1859,21 @@ class DeliveryService:
                 )
                 raise ValidationError(
                     "Delivery is not ready for proof-of-delivery confirmation"
+                )
+
+            # Payment-at-handover: goods are released only after the buyer has
+            # paid. Refuse POD confirmation until the charge is confirmed, so a
+            # rider cannot hand over an order that has not been paid for. The
+            # escrow flow pays before delivery, so this gate does not apply.
+            from app.payments.mode import handover_mode
+            from app.payments.services import PaymentService
+
+            if handover_mode() and not PaymentService.order_has_completed_payment(
+                order_id
+            ):
+                raise ValidationError(
+                    "Payment has not been confirmed for this order yet. "
+                    "The buyer must complete payment before handover."
                 )
 
             # POD starts the settlement hold (Phase 0: 12h) for every

@@ -104,6 +104,10 @@ class OrderSchema(OrderCreateSchema):
     # Absent on orders checked out without a delivery quote, which is why it
     # is allow_none rather than assumed.
     delivery = fields.Nested(OrderDeliverySchema, dump_only=True, allow_none=True)
+    # Whether a completed payment exists. Under payment-at-handover the order
+    # sits at READY_FOR_DELIVERY whether or not the buyer has paid yet, so the
+    # client needs this to decide between "Pay now" and the delivery code.
+    paid = fields.Bool(dump_only=True, attribute="is_paid")
 
 
 class OrderListQueryArgs(Schema):

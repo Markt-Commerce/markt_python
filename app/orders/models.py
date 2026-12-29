@@ -99,6 +99,20 @@ class Order(BaseModel, UniqueIdMixin):
         return f"ORD-{datetime.now().strftime('%Y%m%d')}-{self.id.split('_')[1]}"
 
     @property
+    def is_paid(self) -> bool:
+        """Whether a completed payment exists for this order.
+
+        Mode-agnostic: true for an escrow order charged at checkout and for a
+        handover order paid at the door. The payment-at-handover web/mobile UI
+        reads this to tell an unpaid placed order (show "Pay now") from one
+        already paid (show the delivery code), since both sit at
+        READY_FOR_DELIVERY until proof-of-delivery.
+        """
+        from app.payments.models import PaymentStatus
+
+        return any(p.status == PaymentStatus.COMPLETED for p in (self.payments or []))
+
+    @property
     def shipping_address_dict(self):
         """Expose shipping address as a plain dict for schemas that expect a mapping."""
         addr = self.shipping_address

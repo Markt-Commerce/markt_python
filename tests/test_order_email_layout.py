@@ -16,7 +16,7 @@ import re
 from app.libs import email_layout as L
 from app.libs.email_service import EmailService
 
-STEPS = ["Confirmed", "Packed", "On the way", "Delivered"]
+STEPS = ["Paid", "Preparing", "On the way", "Delivered"]
 
 
 def cell_widths(html: str):

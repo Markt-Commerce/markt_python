@@ -71,6 +71,16 @@ class DeliveryUser(BaseModel, UserMixin, UniqueIdMixin):
     # one with no face in the app.
     profile_picture = db.Column(db.String(255), nullable=True)
 
+    # Payout destination for the payment-at-handover + dynamic-split model.
+    # The rider receives their share of the handover charge directly through
+    # a Paystack subaccount (mirrors Seller.paystack_subaccount_code and the
+    # payout_* columns). Null until the rider completes payout setup; a rider
+    # without a subaccount cannot be paid through the split.
+    paystack_subaccount_code = db.Column(db.String(50), nullable=True)
+    payout_bank_code = db.Column(db.String(10), nullable=True)
+    payout_account_number = db.Column(db.String(20), nullable=True)
+    payout_account_name = db.Column(db.String(100), nullable=True)
+
     last_location = db.relationship(
         "DeliveryLastLocation",
         back_populates="delivery_user",

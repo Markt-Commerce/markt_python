@@ -88,6 +88,26 @@ class NotificationType(Enum):
     DELIVERY_ASSIGNED = "delivery_assigned"
     DELIVERY_EARNING_CREDITED = "delivery_earning_credited"
 
+    # Proactive re-engagement / reminders -- not reactions to an event that
+    # happened to the user, but scheduled nudges to bring them back. Driven
+    # from app/notifications/reengagement.py on Celery beat, not from a call
+    # site. See docs/REENGAGEMENT_NOTIFICATIONS_SPEC.md.
+    REENGAGEMENT_INACTIVITY = "reengagement_inactivity"
+    ABANDONED_CART = "abandoned_cart"
+    STREAK_AT_RISK = "streak_at_risk"
+    SAVED_ITEM_SALE = "saved_item_sale"
+    FULFILMENT_REMINDER = "fulfilment_reminder"
+    SELLER_WEEKLY_DIGEST = "seller_weekly_digest"
+    # Second wave.
+    SAVED_ITEM_STOCK = "saved_item_stock"  # wishlist item low / back in stock
+    REQUEST_EXPIRING_SOON = "request_expiring_soon"  # buyer's request about to lapse
+    REQUEST_OFFERS_WAITING = "request_offers_waiting"  # offers to review, no decision
+    FOLLOWED_SELLER_NEW = "followed_seller_new"  # a followed seller listed something
+    LISTING_OUT_OF_STOCK = "listing_out_of_stock"  # seller's active listing sold out
+    SELLER_INACTIVITY = "seller_inactivity"  # seller win-back
+    TIER_ALMOST_THERE = "tier_almost_there"  # close to the next gamification tier
+    LEADERBOARD_WEEKLY_RESET = "leaderboard_weekly_reset"  # weekly rank resets soon
+
 
 class Notification(BaseModel):
     __tablename__ = "notifications"

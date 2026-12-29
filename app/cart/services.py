@@ -571,8 +571,20 @@ class CartService:
 
             # Notify seller about new order
             CartService._notify_seller_new_order(order)
+            order_id = order.id
 
-            return order
+        # Payment-at-handover: the order is placed unpaid and fulfilment begins
+        # now -- the seller packs and a rider delivers before the buyer pays at
+        # the door. In the escrow flow this is driven by payment completion
+        # instead, so it is gated on the mode and left entirely untouched there.
+        from app.payments.mode import handover_mode
+
+        if handover_mode():
+            from app.orders.services import OrderService
+
+            OrderService.begin_unpaid_fulfilment(order_id)
+
+        return order
 
     @staticmethod
     def apply_coupon(user_id: str, coupon_code: str) -> Dict[str, Any]:
