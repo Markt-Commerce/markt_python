@@ -22,6 +22,7 @@ def create_celery_app(app: Flask = None) -> Celery:
         [
             "app.socials.tasks",
             "app.notifications.tasks",
+            "app.notifications.reengagement",
             "app.media.tasks",
             "app.realtime.tasks",
             "app.orders.tasks",
@@ -44,6 +45,7 @@ def create_celery_app(app: Flask = None) -> Celery:
         "app.media.tasks.*": {"queue": "media"},
         "app.socials.tasks.*": {"queue": "social"},
         "app.notifications.tasks.*": {"queue": "notifications"},
+        "app.notifications.reengagement.*": {"queue": "notifications"},
         "app.realtime.tasks.*": {"queue": "realtime"},  # New real-time queue
     }
 

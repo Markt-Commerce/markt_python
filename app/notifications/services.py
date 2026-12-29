@@ -287,6 +287,67 @@ class NotificationService:
             "title": "Withdrawal failed",
             "message": "Your withdrawal could not be completed. {message}",
         },
+        # Proactive re-engagement / reminders. The emitter writes the sentence
+        # in most cases (the interesting part -- how many days, which item,
+        # how much sold -- is dynamic and a fixed template can't phrase it), so
+        # these mostly pass {title}/{message} through.
+        NotificationType.REENGAGEMENT_INACTIVITY: {
+            "title": "{title}",
+            "message": "{message}",
+        },
+        NotificationType.ABANDONED_CART: {
+            "title": "Your cart is waiting",
+            "message": "{message}",
+        },
+        NotificationType.STREAK_AT_RISK: {
+            "title": "Keep your streak alive 🔥",
+            "message": "{message}",
+        },
+        NotificationType.SAVED_ITEM_SALE: {
+            "title": "Price drop on your wishlist",
+            "message": "{message}",
+        },
+        NotificationType.FULFILMENT_REMINDER: {
+            "title": "Order still needs your response",
+            "message": "{message}",
+        },
+        NotificationType.SELLER_WEEKLY_DIGEST: {
+            "title": "Your week on Markt",
+            "message": "{message}",
+        },
+        # Second wave.
+        NotificationType.SAVED_ITEM_STOCK: {
+            "title": "Wishlist item update",
+            "message": "{message}",
+        },
+        NotificationType.REQUEST_EXPIRING_SOON: {
+            "title": "Your request is expiring",
+            "message": "{message}",
+        },
+        NotificationType.REQUEST_OFFERS_WAITING: {
+            "title": "Offers waiting for you",
+            "message": "{message}",
+        },
+        NotificationType.FOLLOWED_SELLER_NEW: {
+            "title": "New from a seller you follow",
+            "message": "{message}",
+        },
+        NotificationType.LISTING_OUT_OF_STOCK: {
+            "title": "A listing sold out",
+            "message": "{message}",
+        },
+        NotificationType.SELLER_INACTIVITY: {
+            "title": "{title}",
+            "message": "{message}",
+        },
+        NotificationType.TIER_ALMOST_THERE: {
+            "title": "Almost there 🏅",
+            "message": "{message}",
+        },
+        NotificationType.LEADERBOARD_WEEKLY_RESET: {
+            "title": "Weekly leaderboard resets soon",
+            "message": "{message}",
+        },
     }
 
     # Channel configuration by notification type
@@ -644,6 +705,87 @@ class NotificationService:
             "push_when_offline": True,
             "always_email": True,
         },
+        # Re-engagement reminders. These target users who are, by definition,
+        # NOT connected -- so the live WebSocket is pointless and push is the
+        # whole point. always_push (not push_when_offline) because with
+        # immediate_websocket False no WebSocket is attempted, and
+        # push_when_offline keys off "websocket not delivered"; always_push is
+        # unconditional. An explicit entry is mandatory: a missing one defaults
+        # to WebSocket-only (the ITEM_UNFULFILLED trap), which for these would
+        # mean nothing is ever sent.
+        NotificationType.REENGAGEMENT_INACTIVITY: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.ABANDONED_CART: {
+            "channels": [DeliveryChannel.PUSH, DeliveryChannel.EMAIL],
+            "immediate_websocket": False,
+            "always_push": True,
+            "always_email": False,  # push first; the 24h nudge opts into email
+        },
+        NotificationType.STREAK_AT_RISK: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.SAVED_ITEM_SALE: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.FULFILMENT_REMINDER: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.SELLER_WEEKLY_DIGEST: {
+            "channels": [DeliveryChannel.PUSH, DeliveryChannel.EMAIL],
+            "immediate_websocket": False,
+            "always_push": True,
+            "always_email": True,
+        },
+        # Second wave -- all push-only reminders, same offline-targeting policy.
+        NotificationType.SAVED_ITEM_STOCK: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.REQUEST_EXPIRING_SOON: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.REQUEST_OFFERS_WAITING: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.FOLLOWED_SELLER_NEW: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.LISTING_OUT_OF_STOCK: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.SELLER_INACTIVITY: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.TIER_ALMOST_THERE: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
+        NotificationType.LEADERBOARD_WEEKLY_RESET: {
+            "channels": [DeliveryChannel.PUSH],
+            "immediate_websocket": False,
+            "always_push": True,
+        },
     }
 
     @staticmethod
@@ -716,6 +858,10 @@ class NotificationService:
                     (metadata_ or {}).get("status", "updated") or "updated"
                 ),
                 "message": metadata_.get("message", "") if metadata_ else "",
+                # Emitter-supplied title, for types whose title varies at send
+                # time (e.g. the tiered REENGAGEMENT_INACTIVITY copy). Templates
+                # with a static title ignore this -- they contain no {title}.
+                "title": metadata_.get("title", "") if metadata_ else "",
                 # Buyer request variables
                 "seller_name": (
                     metadata_.get("seller_name", "A seller")
@@ -757,12 +903,17 @@ class NotificationService:
             # a field the callers do not pass made its notifications vanish
             # rather than read oddly. An empty string is the better failure.
             message = template["message"].format_map(_Blanks(format_data)).strip()
+            # Titles are static for almost every type (no placeholders, so
+            # formatting is a no-op), but a few re-engagement types carry a
+            # {title} the emitter fills per send. Fall back to "Markt" if an
+            # emitter-driven title resolves empty, so a push is never titleless.
+            title = template["title"].format_map(_Blanks(format_data)).strip() or "Markt"
 
             with session_scope() as session:
                 notification = Notification(
                     **NotificationService._owner_filter(user_id),
                     type=notification_type,
-                    title=template["title"],
+                    title=title,
                     message=message,
                     is_read=False,
                     is_seen=False,
