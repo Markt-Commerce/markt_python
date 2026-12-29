@@ -260,9 +260,7 @@ def sweep_inactive_users():
             for user_id in user_ids:
                 try:
                     with session_scope() as session:
-                        if not _eligible_user(
-                            session, user_id, require_marketing=True
-                        ):
+                        if not _eligible_user(session, user_id, require_marketing=True):
                             continue
                         if not _may_send(
                             session,
@@ -635,9 +633,7 @@ def sweep_seller_weekly_digest():
                 for sid, orders, revenue in session.query(
                     OrderItem.seller_id,
                     func.count(func.distinct(Order.id)),
-                    func.coalesce(
-                        func.sum(OrderItem.price * OrderItem.quantity), 0
-                    ),
+                    func.coalesce(func.sum(OrderItem.price * OrderItem.quantity), 0),
                 )
                 .join(Order, Order.id == OrderItem.order_id)
                 .filter(
@@ -785,9 +781,7 @@ def sweep_expiring_requests():
     try:
         with read_scope() as session:
             rows = (
-                session.query(
-                    BuyerRequest.user_id, BuyerRequest.id, BuyerRequest.title
-                )
+                session.query(BuyerRequest.user_id, BuyerRequest.id, BuyerRequest.title)
                 .filter(
                     BuyerRequest.status == RequestStatus.OPEN,
                     BuyerRequest.expires_at.isnot(None),
@@ -842,7 +836,12 @@ def sweep_requests_with_waiting_offers():
     if not _enabled():
         return
     from sqlalchemy import func
-    from app.requests.models import BuyerRequest, SellerOffer, OfferStatus, RequestStatus
+    from app.requests.models import (
+        BuyerRequest,
+        SellerOffer,
+        OfferStatus,
+        RequestStatus,
+    )
 
     now = datetime.utcnow()
     settled = now - timedelta(hours=6)  # give the buyer time before nudging
@@ -1001,10 +1000,7 @@ def sweep_out_of_stock_listings():
                 .join(Product, Product.seller_id == Seller.id)
                 .filter(
                     (Product.status == Product.Status.OUT_OF_STOCK)
-                    | (
-                        (Product.status == Product.Status.ACTIVE)
-                        & (Product.stock <= 0)
-                    )
+                    | ((Product.status == Product.Status.ACTIVE) & (Product.stock <= 0))
                 )
                 .limit(BATCH_LIMIT)
                 .all()

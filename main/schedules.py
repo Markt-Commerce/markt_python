@@ -207,7 +207,9 @@ CELERYBEAT_SCHEDULE = {
     },
     "reengage-leaderboard-reset": {
         "task": "app.notifications.reengagement.sweep_leaderboard_reset",
-        "schedule": crontab(day_of_week="0", hour="19", minute="0"),  # Sun eve, pre-reset
+        "schedule": crontab(
+            day_of_week="0", hour="19", minute="0"
+        ),  # Sun eve, pre-reset
         "options": {"queue": "notifications"},
     },
 }

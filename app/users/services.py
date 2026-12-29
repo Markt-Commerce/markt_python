@@ -74,9 +74,7 @@ def touch_last_active(user_id: str) -> None:
         key = f"last_active_touch:{user_id}"
         # set(..., nx=True) returns True only when the key was absent, i.e. the
         # throttle window has elapsed -- so only then do we write the column.
-        if not redis_client.set(
-            key, "1", nx=True, ex=_LAST_ACTIVE_THROTTLE_SECONDS
-        ):
+        if not redis_client.set(key, "1", nx=True, ex=_LAST_ACTIVE_THROTTLE_SECONDS):
             return
         with session_scope() as session:
             session.query(User).filter(User.id == user_id).update(

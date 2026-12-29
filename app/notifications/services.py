@@ -907,7 +907,9 @@ class NotificationService:
             # formatting is a no-op), but a few re-engagement types carry a
             # {title} the emitter fills per send. Fall back to "Markt" if an
             # emitter-driven title resolves empty, so a push is never titleless.
-            title = template["title"].format_map(_Blanks(format_data)).strip() or "Markt"
+            title = (
+                template["title"].format_map(_Blanks(format_data)).strip() or "Markt"
+            )
 
             with session_scope() as session:
                 notification = Notification(

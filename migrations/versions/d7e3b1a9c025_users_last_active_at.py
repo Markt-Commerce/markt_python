@@ -7,7 +7,7 @@ are rare -- so this column is touched (throttled) on meaningful activity:
 GET /users/bootstrap and socket connect.
 
 Revision ID: d7e3b1a9c025
-Revises: f3a9c1d6b240
+Revises: e7f1a2c9d4b8
 """
 
 from alembic import op
@@ -16,7 +16,7 @@ from sqlalchemy import inspect
 
 
 revision = "d7e3b1a9c025"
-down_revision = "f3a9c1d6b240"
+down_revision = "e7f1a2c9d4b8"
 branch_labels = None
 depends_on = None
 
